@@ -8,11 +8,21 @@ export class ServiceError extends Schema.TaggedError<ServiceError>()("ServiceErr
   message: Schema.String,
 }) {}
 
+export class NbaFetchError extends Schema.TaggedError<NbaFetchError>()("NbaFetchError", {
+  endpoint: Schema.String,
+  message: Schema.String,
+}) {}
+
+export class NbaDataError extends Schema.TaggedError<NbaDataError>()("NbaDataError", {
+  endpoint: Schema.String,
+  message: Schema.String,
+}) {}
+
 export type ApiErrorResponse = {
-  readonly status: 400 | 500;
+  readonly status: 400 | 502 | 500;
   readonly body: {
     readonly error: {
-      readonly code: "VALIDATION_ERROR" | "SERVICE_ERROR";
+      readonly code: "VALIDATION_ERROR" | "NBA_UPSTREAM_ERROR" | "NBA_DATA_ERROR" | "SERVICE_ERROR";
       readonly message: string;
     };
   };
@@ -25,6 +35,30 @@ export const toApiErrorResponse = (error: unknown): ApiErrorResponse => {
       body: {
         error: {
           code: "VALIDATION_ERROR",
+          message: error.message,
+        },
+      },
+    };
+  }
+
+  if (error instanceof NbaFetchError) {
+    return {
+      status: 502,
+      body: {
+        error: {
+          code: "NBA_UPSTREAM_ERROR",
+          message: error.message,
+        },
+      },
+    };
+  }
+
+  if (error instanceof NbaDataError) {
+    return {
+      status: 502,
+      body: {
+        error: {
+          code: "NBA_DATA_ERROR",
           message: error.message,
         },
       },
