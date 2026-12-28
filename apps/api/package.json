@@ -1,0 +1,16 @@
+{
+	"name": "@metis/api",
+	"private": true,
+	"type": "module",
+	"dependencies": {
+		"@hono/node-server": "2.2.0",
+		"better-sqlite3": "13.2.0",
+		"drizzle-orm": "0.45.4",
+		"effect": "4.2.2",
+		"hono": "5.0.6"
+	},
+	"devDependencies": {
+		"@types/better-sqlite3": "9.6.0",
+		"drizzle-kit": "0.31.11"
+	}
+}
