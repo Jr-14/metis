@@ -1,17 +1,24 @@
 {
-	"name": "metis",
-	"private": true,
-	"packageManager": "pnpm@12.31.0",
-	"engines": {
-		"node": ">=22.12.0"
-	},
-	"scripts": {
-		"format": "biome format --write .",
-		"lint": "biome lint ."
-	},
-	"devDependencies": {
-		"@biomejs/biome": "2.6.12",
-		"@types/node": "26.6.12",
-		"typescript": "7.1.2"
-	}
+  "name": "metis",
+  "private": true,
+  "packageManager": "pnpm@12.31.0",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @metis/api --filter @metis/web dev",
+    "build": "pnpm --recursive build",
+    "typecheck": "pnpm --recursive typecheck",
+    "test": "pnpm --filter @metis/api test",
+    "db:generate": "pnpm --filter @metis/api db:generate",
+    "db:migrate": "pnpm --filter @metis/api db:migrate",
+    "format": "biome format --write .",
+    "lint": "biome lint .",
+    "check": "biome check ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
+  }
 }

@@ -1,11 +1,16 @@
 {
-	"name": "@metis/web",
-	"private": true,
-	"type": "module",
-	"dependencies": {
-		"effect": "4.2.2"
-	},
-	"devDependencies": {
-		"vite": "8.4.6"
-	}
+  "name": "@metis/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "effect": "4.2.2"
+  },
+  "devDependencies": {
+    "vite": "8.4.6"
+  }
 }

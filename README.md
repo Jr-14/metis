@@ -1,3 +1,45 @@
 # Metis
 
 NBA Fantasy Decision Model.
+
+## Requirements
+
+- Node.js 24 or newer
+- pnpm 12.31.0 (use Corepack when available, or install with
+  `npm install --global pnpm@12.31.0`)
+
+## Setup
+
+```sh
+pnpm install
+pnpm db:migrate
+pnpm dev
+```
+
+The Vite browser shell is available at <http://localhost:5173>. Its
+`/api` requests are proxied to the Hono API at <http://localhost:3000>;
+<http://localhost:5173/api/health> and <http://localhost:3000/api/health>
+both return the API health response.
+
+The API stores SQLite data in `apps/api/data/metis.sqlite` by default. Set
+`DATABASE_URL` to another filesystem path before running migrations or the API
+to use a different database. Tests use an isolated in-memory database.
+
+## Workspace commands
+
+```sh
+pnpm dev          # run the API and browser app
+pnpm build        # build both apps
+pnpm --filter @metis/api start  # run the built API
+pnpm typecheck    # type-check both apps
+pnpm test         # run workspace tests
+pnpm lint         # lint with Biome
+pnpm check        # run Biome formatting and lint checks
+pnpm format       # apply Biome formatting
+pnpm db:generate  # generate a Drizzle migration from the schema
+pnpm db:migrate   # apply checked-in SQLite migrations
+```
+
+The checked-in migration creates only the shared `app_metadata` table; it is
+not a feature-specific schema. Drizzle records completed migrations, so running
+`pnpm db:migrate` again is safe.
