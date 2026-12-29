@@ -34,7 +34,7 @@ pnpm dev          # run the API and browser app
 pnpm build        # build both apps
 pnpm --filter @metis/api start  # run the built API
 pnpm typecheck    # type-check both apps
-pnpm test         # run workspace tests
+pnpm test         # run API tests
 pnpm lint         # lint with Biome
 pnpm check        # run Biome formatting and lint checks
 pnpm format       # apply Biome formatting
@@ -45,3 +45,13 @@ pnpm db:migrate   # apply checked-in SQLite migrations
 The checked-in migration creates only the shared `app_metadata` table; it is
 not a feature-specific schema. Drizzle records completed migrations, so running
 `pnpm db:migrate` again is safe.
+
+## Test tools
+
+API tests use Node's built-in test runner with `fast-check` available for property
+tests. The web workspace includes Playwright Test for browser tests. Install its
+Chromium browser separately:
+
+```sh
+pnpm --filter @metis/web exec playwright install chromium
+```
