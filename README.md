@@ -65,6 +65,47 @@ date and both sides blank keeps totals unset.
 `blocks`, `turnovers`. Use `YYYY-MM-DD` for all dates. Totals may run through the last
 matchup date. A comparison requires totals through the preceding NBA date.
 
+### Daily lineups and availability
+
+Open **Daily lineups & availability** on a saved matchup, choose the NBA slate date,
+and use **Save day** to save changes for either side. **Unset** allows projection,
+**Keep empty** reserves an empty slot, and choosing a player fixes that starter.
+To move a player, clear the first slot and assign the new one before saving. A roster
+correction leaves any invalid starts visible with a link to fix each affected day.
+
+Availability applies to one player on one date across both sides. **Default** clears
+the override; scheduled players are expected to play by default. Choose a roster player
+under **Show teammates of** to load their current NBA teammates for that season.
+Teammate statuses are recorded for later models and have no effect on baseline roles.
+
+- `GET /api/matchups/:id/days/:date` returns the matchup revision and dates, both
+  rosters, scoring slots and starter conflicts for the chosen day, and saved availability
+  overrides. This read needs no NBA access.
+- `GET /api/matchups/:id/days/:date/teammates/:playerId` looks up teammates of a player
+  on either fantasy roster. A teamless player returns `teamId: null` and an empty list.
+- `PATCH /api/matchups/:id/days/:date` saves edits together at `expectedRevision` and
+  returns the updated day. Include only changed entries in `slots` and `availability`.
+  Supply `teamId` when setting a teammate status; the server verifies team membership.
+  To clear an existing override, send its player ID and `status: null`.
+  A stale matchup returns `409` without saving any edits.
+
+```json
+{
+  "expectedRevision": 3,
+  "slots": [
+    { "side": "user", "slotId": 1, "state": "assigned", "nbaPlayerId": 101 },
+    { "side": "user", "slotId": 2, "state": "unset" },
+    { "side": "opponent", "slotId": 1, "state": "empty" }
+  ],
+  "availability": [
+    { "nbaPlayerId": 101, "status": "expected" },
+    { "nbaPlayerId": 202, "status": "out" },
+    { "nbaPlayerId": 303, "teamId": 1610612738, "status": "questionable" },
+    { "nbaPlayerId": 404, "status": null }
+  ]
+}
+```
+
 ## Workspace commands
 
 ```sh

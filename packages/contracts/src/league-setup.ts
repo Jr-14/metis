@@ -192,6 +192,11 @@ export const PlayerSearchResponseSchema = Schema.Struct({
 });
 export type PlayerSearchResponse = typeof PlayerSearchResponseSchema.Type;
 
+export const nbaSeason = (date: string): string => {
+  const startYear = Number(date.slice(0, 4)) - (date.slice(5, 7) < "10" ? 1 : 0);
+  return `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
+};
+
 export const eligiblePositionsBySlot: Readonly<
   Record<ScoringSlotType, ReadonlyArray<YahooPosition>>
 > = {

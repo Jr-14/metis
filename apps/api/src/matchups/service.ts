@@ -3,67 +3,17 @@ import {
   type Matchup,
   type MatchupList,
   MatchupListSchema,
-  MatchupSchema,
   matchupDateProblem,
   matchupPageSize,
   type UpdateMatchup,
 } from "@metis/contracts";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
-import { type AppDatabase, Persistence } from "../db/persistence";
-import { matchupLineupSlots, matchupOpponents, matchups } from "../db/schema";
-import {
-  LeagueSetupRequired,
-  MatchupConflict,
-  MatchupNotFound,
-  ServiceError,
-  ValidationError,
-} from "../errors";
+import { Persistence } from "../db/persistence";
+import { matchupOpponents, matchups } from "../db/schema";
+import { LeagueSetupRequired, MatchupConflict, MatchupNotFound, ValidationError } from "../errors";
 import { selectTemplate } from "../league/setup-service";
-import { opponentStarterConflicts } from "./starter-conflicts";
-
-type MatchupError =
-  LeagueSetupRequired | MatchupConflict | MatchupNotFound | ValidationError | ServiceError;
-type Database = Pick<AppDatabase, "select" | "insert" | "delete" | "update">;
-
-const persist = <A>(operation: string, run: () => A): Effect.Effect<A, MatchupError> =>
-  Effect.try({
-    try: run,
-    catch: (error) =>
-      error instanceof MatchupNotFound ||
-      error instanceof MatchupConflict ||
-      error instanceof ValidationError ||
-      error instanceof LeagueSetupRequired
-        ? error
-        : new ServiceError({ message: `Could not ${operation} the matchup data.` }),
-  });
-
-const readMatchup = (db: Database, id: string): Matchup => {
-  const row = db.select().from(matchups).where(eq(matchups.id, id)).get();
-  if (!row) throw new MatchupNotFound();
-  const opponentRoster = db
-    .select({
-      nbaPlayerId: matchupOpponents.nbaPlayerId,
-      displayName: matchupOpponents.displayName,
-      positions: matchupOpponents.positions,
-    })
-    .from(matchupOpponents)
-    .where(eq(matchupOpponents.matchupId, id))
-    .orderBy(asc(matchupOpponents.ordinal))
-    .all();
-  const assignments = db
-    .select()
-    .from(matchupLineupSlots)
-    .where(and(eq(matchupLineupSlots.matchupId, id), eq(matchupLineupSlots.side, "opponent")))
-    .orderBy(asc(matchupLineupSlots.date), asc(matchupLineupSlots.slotId))
-    .all();
-  const matchup = Schema.decodeUnknownSync(MatchupSchema)({
-    ...row,
-    opponentRoster,
-    starterConflicts: [],
-  });
-  return { ...matchup, starterConflicts: opponentStarterConflicts(matchup, assignments) };
-};
+import { advanceRevision, type Database, type MatchupError, persist, readMatchup } from "./store";
 
 const insertOpponents = (db: Database, matchupId: string, players: Matchup["opponentRoster"]) => {
   if (players.length === 0) return;
@@ -121,16 +71,7 @@ const updateMatchup = (
   if (!dates) throw new MatchupNotFound();
   const problem = matchupDateProblem({ ...dates, actuals });
   if (problem) throw new ValidationError({ message: problem });
-  const updated = db
-    .update(matchups)
-    .set({ actuals, revision: sql`${matchups.revision} + 1` })
-    .where(and(eq(matchups.id, id), eq(matchups.revision, expectedRevision)))
-    .run();
-  if (!updated.changes) {
-    throw new MatchupConflict({
-      message: "This matchup changed. Reopen the latest version before saving.",
-    });
-  }
+  advanceRevision(db, id, expectedRevision, { actuals });
   db.delete(matchupOpponents).where(eq(matchupOpponents.matchupId, id)).run();
   insertOpponents(db, id, opponentRoster);
   return readMatchup(db, id);

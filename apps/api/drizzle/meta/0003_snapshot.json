@@ -1,0 +1,569 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "051e2576-ae9b-49a4-9961-fdc95919b112",
+  "prevId": "9fd1e6cf-3f65-4c0b-8558-f61bc9abf76f",
+  "tables": {
+    "app_metadata": {
+      "name": "app_metadata",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "value": {
+          "name": "value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "league_roster_players": {
+      "name": "league_roster_players",
+      "columns": {
+        "league_setup_id": {
+          "name": "league_setup_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        },
+        "nba_player_id": {
+          "name": "nba_player_id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "league_roster_players_league_setup_id_league_setup_id_fk": {
+          "name": "league_roster_players_league_setup_id_league_setup_id_fk",
+          "tableFrom": "league_roster_players",
+          "tableTo": "league_setup",
+          "columnsFrom": ["league_setup_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "league_roster_players_nba_id": {
+          "name": "league_roster_players_nba_id",
+          "value": "\"league_roster_players\".\"nba_player_id\" > 0"
+        },
+        "league_roster_players_name": {
+          "name": "league_roster_players_name",
+          "value": "length(trim(\"league_roster_players\".\"display_name\")) BETWEEN 1 AND 120"
+        }
+      }
+    },
+    "league_roster_positions": {
+      "name": "league_roster_positions",
+      "columns": {
+        "nba_player_id": {
+          "name": "nba_player_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "position": {
+          "name": "position",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "league_roster_positions_player_fk": {
+          "name": "league_roster_positions_player_fk",
+          "tableFrom": "league_roster_positions",
+          "tableTo": "league_roster_players",
+          "columnsFrom": ["nba_player_id"],
+          "columnsTo": ["nba_player_id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "league_roster_positions_nba_player_id_position_pk": {
+          "columns": ["nba_player_id", "position"],
+          "name": "league_roster_positions_nba_player_id_position_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "league_roster_positions_code": {
+          "name": "league_roster_positions_code",
+          "value": "\"league_roster_positions\".\"position\" IN ('PG', 'SG', 'SF', 'PF', 'C')"
+        }
+      }
+    },
+    "league_scoring_slots": {
+      "name": "league_scoring_slots",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "league_setup_id": {
+          "name": "league_setup_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ordinal": {
+          "name": "ordinal",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "league_scoring_slots_type_ordinal": {
+          "name": "league_scoring_slots_type_ordinal",
+          "columns": ["league_setup_id", "type", "ordinal"],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "league_scoring_slots_league_setup_id_league_setup_id_fk": {
+          "name": "league_scoring_slots_league_setup_id_league_setup_id_fk",
+          "tableFrom": "league_scoring_slots",
+          "tableTo": "league_setup",
+          "columnsFrom": ["league_setup_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "league_scoring_slots_type": {
+          "name": "league_scoring_slots_type",
+          "value": "\"league_scoring_slots\".\"type\" IN ('PG', 'SG', 'G', 'SF', 'PF', 'F', 'C', 'UTIL')"
+        },
+        "league_scoring_slots_ordinal": {
+          "name": "league_scoring_slots_ordinal",
+          "value": "\"league_scoring_slots\".\"ordinal\" BETWEEN 1 AND 20"
+        }
+      }
+    },
+    "league_setup": {
+      "name": "league_setup",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "bench_count": {
+          "name": "bench_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "injured_list_count": {
+          "name": "injured_list_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "league_setup_singleton_id": {
+          "name": "league_setup_singleton_id",
+          "value": "\"league_setup\".\"id\" = 1"
+        },
+        "league_setup_capacity_range": {
+          "name": "league_setup_capacity_range",
+          "value": "\"league_setup\".\"bench_count\" BETWEEN 0 AND 20 AND \"league_setup\".\"injured_list_count\" BETWEEN 0 AND 20"
+        }
+      }
+    },
+    "matchup_availability": {
+      "name": "matchup_availability",
+      "columns": {
+        "matchup_id": {
+          "name": "matchup_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "date": {
+          "name": "date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "nba_player_id": {
+          "name": "nba_player_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "team_id": {
+          "name": "team_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "matchup_availability_matchup_id_matchups_id_fk": {
+          "name": "matchup_availability_matchup_id_matchups_id_fk",
+          "tableFrom": "matchup_availability",
+          "tableTo": "matchups",
+          "columnsFrom": ["matchup_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "matchup_availability_matchup_id_date_nba_player_id_pk": {
+          "columns": ["matchup_id", "date", "nba_player_id"],
+          "name": "matchup_availability_matchup_id_date_nba_player_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "matchup_availability_date": {
+          "name": "matchup_availability_date",
+          "value": "date(\"matchup_availability\".\"date\") IS \"matchup_availability\".\"date\""
+        },
+        "matchup_availability_player": {
+          "name": "matchup_availability_player",
+          "value": "\"matchup_availability\".\"nba_player_id\" > 0"
+        },
+        "matchup_availability_status": {
+          "name": "matchup_availability_status",
+          "value": "\"matchup_availability\".\"status\" IN ('expected', 'out', 'questionable')"
+        },
+        "matchup_availability_name": {
+          "name": "matchup_availability_name",
+          "value": "length(trim(\"matchup_availability\".\"display_name\")) > 0"
+        },
+        "matchup_availability_team": {
+          "name": "matchup_availability_team",
+          "value": "\"matchup_availability\".\"team_id\" > 0"
+        }
+      }
+    },
+    "matchup_lineup_slots": {
+      "name": "matchup_lineup_slots",
+      "columns": {
+        "matchup_id": {
+          "name": "matchup_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "side": {
+          "name": "side",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "date": {
+          "name": "date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "slot_id": {
+          "name": "slot_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "nba_player_id": {
+          "name": "nba_player_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "matchup_lineup_player": {
+          "name": "matchup_lineup_player",
+          "columns": ["matchup_id", "side", "date", "nba_player_id"],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "matchup_lineup_slots_matchup_id_matchups_id_fk": {
+          "name": "matchup_lineup_slots_matchup_id_matchups_id_fk",
+          "tableFrom": "matchup_lineup_slots",
+          "tableTo": "matchups",
+          "columnsFrom": ["matchup_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "matchup_lineup_slots_matchup_id_side_date_slot_id_pk": {
+          "columns": ["matchup_id", "side", "date", "slot_id"],
+          "name": "matchup_lineup_slots_matchup_id_side_date_slot_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "matchup_lineup_side": {
+          "name": "matchup_lineup_side",
+          "value": "\"matchup_lineup_slots\".\"side\" IN ('user', 'opponent')"
+        },
+        "matchup_lineup_player_id": {
+          "name": "matchup_lineup_player_id",
+          "value": "\"matchup_lineup_slots\".\"nba_player_id\" > 0"
+        }
+      }
+    },
+    "matchup_opponents": {
+      "name": "matchup_opponents",
+      "columns": {
+        "matchup_id": {
+          "name": "matchup_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "nba_player_id": {
+          "name": "nba_player_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "ordinal": {
+          "name": "ordinal",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "positions": {
+          "name": "positions",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "matchup_opponents_order": {
+          "name": "matchup_opponents_order",
+          "columns": ["matchup_id", "ordinal"],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "matchup_opponents_matchup_id_matchups_id_fk": {
+          "name": "matchup_opponents_matchup_id_matchups_id_fk",
+          "tableFrom": "matchup_opponents",
+          "tableTo": "matchups",
+          "columnsFrom": ["matchup_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "matchup_opponents_matchup_id_nba_player_id_pk": {
+          "columns": ["matchup_id", "nba_player_id"],
+          "name": "matchup_opponents_matchup_id_nba_player_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "matchup_opponents_player": {
+          "name": "matchup_opponents_player",
+          "value": "\"matchup_opponents\".\"nba_player_id\" > 0"
+        },
+        "matchup_opponents_positions": {
+          "name": "matchup_opponents_positions",
+          "value": "json_array_length(\"matchup_opponents\".\"positions\") BETWEEN 1 AND 5"
+        }
+      }
+    },
+    "matchups": {
+      "name": "matchups",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 1
+        },
+        "start_date": {
+          "name": "start_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "end_date": {
+          "name": "end_date",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "template": {
+          "name": "template",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "actuals": {
+          "name": "actuals",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "matchups_start_id": {
+          "name": "matchups_start_id",
+          "columns": ["start_date", "id"],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "matchups_revision": {
+          "name": "matchups_revision",
+          "value": "\"matchups\".\"revision\" > 0"
+        },
+        "matchups_dates": {
+          "name": "matchups_dates",
+          "value": "date(\"matchups\".\"start_date\") IS \"matchups\".\"start_date\" AND date(\"matchups\".\"end_date\") IS \"matchups\".\"end_date\" AND \"matchups\".\"start_date\" <= \"matchups\".\"end_date\""
+        },
+        "matchups_template": {
+          "name": "matchups_template",
+          "value": "json_type(\"matchups\".\"template\") = 'object'"
+        },
+        "matchups_actuals": {
+          "name": "matchups_actuals",
+          "value": "\"matchups\".\"actuals\" IS NULL OR (\n        json_type(\"matchups\".\"actuals\", '$.user') IS 'object'\n        AND json_type(\"matchups\".\"actuals\", '$.opponent') IS 'object'\n        AND json_type(\"matchups\".\"actuals\", '$.throughDate') IS 'text'\n        AND json_extract(\"matchups\".\"actuals\", '$.throughDate') BETWEEN date(\"matchups\".\"start_date\", '-1 day') AND \"matchups\".\"end_date\"\n      )"
+        }
+      }
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}

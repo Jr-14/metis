@@ -17,6 +17,7 @@ import { GetLeagueSetup } from "../api";
 import { RosterDraftSchema, RosterEditor } from "../roster-editor";
 import { UnsavedEdits } from "../unsaved-edits";
 import { GetMatchup, SaveFailure, SaveMatchup } from "./api";
+import { dayPath } from "./daily-api";
 import {
   blankTotals,
   FormSchema,
@@ -125,7 +126,8 @@ const StarterWarnings = <M>(h: Html.H<M>, matchup: Matchup) =>
             .children(
               `${date} · ${label} · ${name ?? `NBA ID ${nbaPlayerId}`} ${
                 reason === "removed" ? "is no longer on the roster." : "is no longer eligible."
-              }`,
+              } `,
+              h.a().attr("href", dayPath(matchup.id, date)).children(`Correct ${label} on ${date}`),
             );
         }),
       ),
@@ -388,6 +390,11 @@ export const MatchupEditor = Html.component({
             .attr("aria-label", "Jump to matchup inputs")
             .class("matchup-links")
             .children(
+              saved &&
+                h
+                  .a()
+                  .attr("href", dayPath(saved.id, saved.startDate))
+                  .children("Daily lineups & availability"),
               h.a().attr("href", "#opponent").children("Opponent"),
               h.a().attr("href", "#totals").children("Totals"),
               h.a().attr("href", "#save").children("Save options"),

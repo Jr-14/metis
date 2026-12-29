@@ -1,4 +1,10 @@
-import type { Actuals, LeagueTemplate, ScoringSlotType, YahooPosition } from "@metis/contracts";
+import type {
+  Actuals,
+  AvailabilityStatus,
+  LeagueTemplate,
+  ScoringSlotType,
+  YahooPosition,
+} from "@metis/contracts";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -164,5 +170,31 @@ export const matchupLineupSlots = sqliteTable(
     ),
     check("matchup_lineup_side", sql`${table.side} IN ('user', 'opponent')`),
     check("matchup_lineup_player_id", sql`${table.nbaPlayerId} > 0`),
+  ],
+);
+
+export const matchupAvailability = sqliteTable(
+  "matchup_availability",
+  {
+    matchupId: text("matchup_id")
+      .notNull()
+      .references(() => matchups.id, { onDelete: "cascade" }),
+    date: text("date").notNull(),
+    nbaPlayerId: integer("nba_player_id").notNull(),
+    status: text("status").$type<AvailabilityStatus>().notNull(),
+    // Retain the confirmed name and NBA team for offline display and later edits.
+    displayName: text("display_name").notNull(),
+    teamId: integer("team_id"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.matchupId, table.date, table.nbaPlayerId] }),
+    check("matchup_availability_date", sql`date(${table.date}) IS ${table.date}`),
+    check("matchup_availability_player", sql`${table.nbaPlayerId} > 0`),
+    check(
+      "matchup_availability_status",
+      sql`${table.status} IN ('expected', 'out', 'questionable')`,
+    ),
+    check("matchup_availability_name", sql`length(trim(${table.displayName})) > 0`),
+    check("matchup_availability_team", sql`${table.teamId} > 0`),
   ],
 );

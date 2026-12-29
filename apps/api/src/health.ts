@@ -6,6 +6,7 @@ import {
   leagueRosterPositions,
   leagueScoringSlots,
   leagueSetup,
+  matchupAvailability,
   matchupLineupSlots,
   matchupOpponents,
   matchups,
@@ -39,6 +40,7 @@ export class HealthService extends Context.Service<
             matchups,
             matchupOpponents,
             matchupLineupSlots,
+            matchupAvailability,
           ]) {
             persistence.db.select().from(table).limit(0).all();
           }
