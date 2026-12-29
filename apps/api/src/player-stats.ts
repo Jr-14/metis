@@ -1,16 +1,4 @@
-export const statKeys = [
-  "fgm",
-  "fga",
-  "ftm",
-  "fta",
-  "threePointersMade",
-  "points",
-  "rebounds",
-  "assists",
-  "steals",
-  "blocks",
-  "turnovers",
-] as const;
+import type { Stat } from "@metis/contracts";
 
-export type Stat = (typeof statKeys)[number];
+export { type Stat, statKeys } from "@metis/contracts";
 export type PlayerStatVector = Readonly<Record<Stat, number>>;

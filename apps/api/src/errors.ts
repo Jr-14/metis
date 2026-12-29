@@ -8,6 +8,17 @@ export class ServiceError extends Schema.TaggedError<ServiceError>()("ServiceErr
   message: Schema.String,
 }) {}
 
+export class MatchupNotFound extends Schema.TaggedError<MatchupNotFound>()("MatchupNotFound", {}) {}
+
+export class MatchupConflict extends Schema.TaggedError<MatchupConflict>()("MatchupConflict", {
+  message: Schema.String,
+}) {}
+
+export class LeagueSetupRequired extends Schema.TaggedError<LeagueSetupRequired>()(
+  "LeagueSetupRequired",
+  {},
+) {}
+
 export class NbaFetchError extends Schema.TaggedError<NbaFetchError>()("NbaFetchError", {
   endpoint: Schema.String,
   message: Schema.String,
@@ -26,11 +37,14 @@ export class ScheduleUnavailableError extends Schema.TaggedError<ScheduleUnavail
 ) {}
 
 export type ApiErrorResponse = {
-  readonly status: 400 | 500 | 502 | 503;
+  readonly status: 400 | 404 | 409 | 500 | 502 | 503;
   readonly body: {
     readonly error: {
       readonly code:
         | "VALIDATION_ERROR"
+        | "MATCHUP_NOT_FOUND"
+        | "MATCHUP_CONFLICT"
+        | "LEAGUE_SETUP_REQUIRED"
         | "NBA_UPSTREAM_ERROR"
         | "NBA_DATA_ERROR"
         | "SERVICE_ERROR"
@@ -41,6 +55,29 @@ export type ApiErrorResponse = {
 };
 
 export const toApiErrorResponse = (error: unknown): ApiErrorResponse => {
+  if (error instanceof MatchupNotFound) {
+    return {
+      status: 404,
+      body: { error: { code: "MATCHUP_NOT_FOUND", message: "Matchup not found." } },
+    };
+  }
+
+  if (error instanceof MatchupConflict) {
+    return { status: 409, body: { error: { code: "MATCHUP_CONFLICT", message: error.message } } };
+  }
+
+  if (error instanceof LeagueSetupRequired) {
+    return {
+      status: 409,
+      body: {
+        error: {
+          code: "LEAGUE_SETUP_REQUIRED",
+          message: "Save your Yahoo league setup before creating a matchup.",
+        },
+      },
+    };
+  }
+
   if (error instanceof ValidationError) {
     return {
       status: 400,

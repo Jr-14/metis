@@ -104,23 +104,25 @@ const RosterPlayerInputSchema = Schema.Struct({
   ),
 });
 
+export const RosterPlayersSchema = Schema.Array(RosterPlayerInputSchema).pipe(
+  Schema.check(
+    Schema.isMaxLength(100, { message: "A roster cannot contain more than 100 players." }),
+  ),
+  Schema.check(
+    Schema.makeFilter((players) => {
+      const ids = players.map((player) => player.nbaPlayerId);
+      return new Set(ids).size === ids.length
+        ? undefined
+        : "Each NBA player may appear only once on the roster.";
+    }),
+  ),
+);
+
 export const LeagueSetupDraftSchema = Schema.Struct({
   scoringSlotCounts: ScoringSlotCountsSchema,
   benchCount: SlotCapacitySchema,
   injuredListCount: SlotCapacitySchema,
-  rosterPlayers: Schema.Array(RosterPlayerInputSchema).pipe(
-    Schema.check(
-      Schema.isMaxLength(100, { message: "A roster cannot contain more than 100 players." }),
-    ),
-    Schema.check(
-      Schema.makeFilter((players) => {
-        const ids = players.map((player) => player.nbaPlayerId);
-        return new Set(ids).size === ids.length
-          ? undefined
-          : "Each NBA player may appear only once on the roster.";
-      }),
-    ),
-  ),
+  rosterPlayers: RosterPlayersSchema,
 });
 export type LeagueSetupDraft = typeof LeagueSetupDraftSchema.Type;
 

@@ -1,4 +1,9 @@
-import { LeagueSetupDraftSchema } from "@metis/contracts";
+import {
+  CreateMatchupSchema,
+  LeagueSetupDraftSchema,
+  MatchupIdSchema,
+  UpdateMatchupSchema,
+} from "@metis/contracts";
 import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { Hono } from "hono";
 import { Persistence } from "./db/persistence";
@@ -6,6 +11,7 @@ import { toApiErrorResponse } from "./errors";
 import { HealthService } from "./health";
 import { decodeRequest } from "./http/validation";
 import { LeagueSetupService } from "./league/setup-service";
+import { MatchupService } from "./matchups/service";
 import { NbaHttpClient, type NbaHttpClientOptions } from "./nba/http-client";
 import { PlayerStatsAsOfDateSchema } from "./nba/player-game-log";
 import { NbaService } from "./nba/service";
@@ -46,6 +52,11 @@ const rosterQuery = Schema.Struct({
   season: seasonSchema,
 });
 
+const matchupOffset = Schema.NumberFromString.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(0),
+);
+
 const playerSeasonStatsQuery = Schema.Struct({
   season: seasonSchema,
   asOfDate: PlayerStatsAsOfDateSchema,
@@ -66,7 +77,7 @@ type ApiRuntimeDependencies = NbaHttpClientOptions & ScheduleServiceDependencies
 export const createApiRuntime = (databaseUrl?: string, dependencies: ApiRuntimeDependencies = {}) =>
   ManagedRuntime.make(
     Layer.mergeAll(
-      Layer.merge(HealthService.layer, LeagueSetupService.layer).pipe(
+      Layer.mergeAll(HealthService.layer, LeagueSetupService.layer, MatchupService.layer).pipe(
         Layer.provide(Persistence.layer(databaseUrl)),
       ),
       NbaService.layerFromHttpClient(),
@@ -96,6 +107,49 @@ export const createApp = (databaseUrl?: string, dependencies: ApiRuntimeDependen
       LeagueSetupService.use((service) => service.save(draft, new Date())),
     );
     return context.json({ template });
+  });
+
+  app.use("/api/matchups/*", async (context, next) => {
+    context.header("Cache-Control", "no-store");
+    await next();
+  });
+
+  app.get("/api/matchups", async (context) => {
+    const offset = await runtime.runPromise(
+      decodeRequest(matchupOffset)(context.req.query("offset") ?? "0"),
+    );
+    const page = await runtime.runPromise(MatchupService.use((service) => service.list(offset)));
+    return context.json(page);
+  });
+
+  app.post("/api/matchups", async (context) => {
+    const body: unknown = await context.req.json().catch(() => undefined);
+    const input = await runtime.runPromise(
+      decodeRequest(CreateMatchupSchema, { onExcessProperty: "error" })(body),
+    );
+    const matchup = await runtime.runPromise(
+      MatchupService.use((service) => service.create(input)),
+    );
+    context.header("Location", `/api/matchups/${matchup.id}`);
+    return context.json(matchup, 201);
+  });
+
+  app.get("/api/matchups/:id", async (context) => {
+    const id = await runtime.runPromise(decodeRequest(MatchupIdSchema)(context.req.param("id")));
+    const matchup = await runtime.runPromise(MatchupService.use((service) => service.read(id)));
+    return context.json(matchup);
+  });
+
+  app.put("/api/matchups/:id", async (context) => {
+    const id = await runtime.runPromise(decodeRequest(MatchupIdSchema)(context.req.param("id")));
+    const body: unknown = await context.req.json().catch(() => undefined);
+    const input = await runtime.runPromise(
+      decodeRequest(UpdateMatchupSchema, { onExcessProperty: "error" })(body),
+    );
+    const matchup = await runtime.runPromise(
+      MatchupService.use((service) => service.update(id, input)),
+    );
+    return context.json(matchup);
   });
 
   app.get("/api/nba/players", async (context) => {

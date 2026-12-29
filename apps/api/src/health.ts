@@ -6,6 +6,9 @@ import {
   leagueRosterPositions,
   leagueScoringSlots,
   leagueSetup,
+  matchupLineupSlots,
+  matchupOpponents,
+  matchups,
 } from "./db/schema";
 import { ServiceError } from "./errors";
 
@@ -33,6 +36,9 @@ export class HealthService extends Context.Service<
             leagueScoringSlots,
             leagueRosterPlayers,
             leagueRosterPositions,
+            matchups,
+            matchupOpponents,
+            matchupLineupSlots,
           ]) {
             persistence.db.select().from(table).limit(0).all();
           }
