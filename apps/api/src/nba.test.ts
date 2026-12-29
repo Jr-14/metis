@@ -443,3 +443,93 @@ it("concurrent NBA requests are limited by the shared HTTP client", async () => 
 
   assert.strictEqual(maximumActiveRequests, 2);
 });
+
+it("schedule and roster requests share the configured NBA concurrency limit", async () => {
+  const scheduleFixture = {
+    leagueSchedule: {
+      leagueId: "00",
+      seasonYear: "2025-26",
+      gameDates: [
+        {
+          gameDate: "10/03/2025 00:00:00",
+          games: [
+            {
+              gameId: "0022600010",
+              gameDateTimeUTC: "2025-10-03T23:30:00Z",
+              gameStatus: 1,
+              gameStatusText: "Scheduled",
+              homeTeam: { teamId: 1610612738 },
+              awayTeam: { teamId: 1610612753 },
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const pendingRequests: Array<{
+    readonly url: URL;
+    readonly resolve: (response: Response) => void;
+  }> = [];
+  const startWaiters: Array<{ readonly target: number; readonly resolve: () => void }> = [];
+  let startedRequests = 0;
+
+  const waitForStartedRequests = (target: number) => {
+    if (startedRequests >= target) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      startWaiters.push({ target, resolve });
+    });
+  };
+
+  const fetchImplementation: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    startedRequests += 1;
+    return new Promise<Response>((resolve) => {
+      pendingRequests.push({ url, resolve });
+      for (let index = startWaiters.length - 1; index >= 0; index -= 1) {
+        const waiter = startWaiters[index];
+        if (waiter && startedRequests >= waiter.target) {
+          startWaiters.splice(index, 1);
+          waiter.resolve();
+        }
+      }
+    });
+  };
+
+  const releaseNextRequest = () => {
+    const request = pendingRequests.shift();
+    if (!request) throw new Error("Expected a pending NBA request.");
+    const responseBody = request.url.pathname.endsWith("/scheduleleaguev2")
+      ? scheduleFixture
+      : rosterFixture;
+    request.resolve(Response.json(responseBody));
+  };
+
+  const app = createApp(":memory:", {
+    baseUrl: "https://nba-fixture.example/api",
+    fetch: fetchImplementation,
+    maxConcurrency: 1,
+    now: () => new Date("2025-10-03T20:00:00Z"),
+  });
+
+  try {
+    const scheduleResponse = app.request(
+      "/api/schedule?season=2025-26&startDate=2025-10-03&endDate=2025-10-03",
+    );
+    const rosterResponse = app.request("/api/nba/teams/1610612747/roster?season=2025-26");
+
+    await waitForStartedRequests(1);
+    assert.strictEqual(startedRequests, 1);
+    assert.lengthOf(pendingRequests, 1);
+    releaseNextRequest();
+
+    await waitForStartedRequests(2);
+    assert.strictEqual(startedRequests, 2);
+    assert.lengthOf(pendingRequests, 1);
+    releaseNextRequest();
+
+    const responses = await Promise.all([scheduleResponse, rosterResponse]);
+    assert.isTrue(responses.every((response) => response.status === 200));
+  } finally {
+    await app.dispose();
+  }
+});

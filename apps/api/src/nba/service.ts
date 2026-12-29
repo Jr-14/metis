@@ -204,7 +204,11 @@ const decodeTeamRoster = Effect.fnUntraced(function* (
 
 export class NbaService extends Context.Service<NbaService, NbaServiceShape>()("metis/NbaService") {
   static layer(options: NbaHttpClientOptions = {}) {
-    const serviceLayer = Layer.effect(
+    return NbaService.layerFromHttpClient().pipe(Layer.provide(NbaHttpClient.layer(options)));
+  }
+
+  static layerFromHttpClient() {
+    return Layer.effect(
       NbaService,
       Effect.gen(function* () {
         const http = yield* NbaHttpClient;
@@ -251,7 +255,5 @@ export class NbaService extends Context.Service<NbaService, NbaServiceShape>()("
         });
       }),
     );
-
-    return serviceLayer.pipe(Layer.provide(NbaHttpClient.layer(options)));
   }
 }
