@@ -36,6 +36,37 @@ export class ScheduleUnavailableError extends Schema.TaggedError<ScheduleUnavail
   },
 ) {}
 
+export class ComparisonActualsError extends Schema.TaggedError<ComparisonActualsError>()(
+  "ComparisonActualsError",
+  { message: Schema.String },
+) {}
+
+export class ComparisonLateError extends Schema.TaggedError<ComparisonLateError>()(
+  "ComparisonLateError",
+  { message: Schema.String },
+) {}
+
+export class ComparisonDataGapError extends Schema.TaggedError<ComparisonDataGapError>()(
+  "ComparisonDataGapError",
+  {
+    message: Schema.String,
+    playerId: Schema.Number,
+    side: Schema.Literals(["user", "opponent"]),
+    gameDate: Schema.String,
+    reason: Schema.Literals(["team", "history"]),
+  },
+) {}
+
+export class ComparisonNotFound extends Schema.TaggedError<ComparisonNotFound>()(
+  "ComparisonNotFound",
+  {},
+) {}
+
+export class ComparisonRequestConflict extends Schema.TaggedError<ComparisonRequestConflict>()(
+  "ComparisonRequestConflict",
+  { message: Schema.String },
+) {}
+
 export type ApiErrorResponse = {
   readonly status: 400 | 404 | 409 | 500 | 502 | 503;
   readonly body: {
@@ -48,7 +79,12 @@ export type ApiErrorResponse = {
         | "NBA_UPSTREAM_ERROR"
         | "NBA_DATA_ERROR"
         | "SERVICE_ERROR"
-        | "SCHEDULE_UNAVAILABLE";
+        | "SCHEDULE_UNAVAILABLE"
+        | "COMPARISON_ACTUALS_REQUIRED"
+        | "COMPARISON_LATE"
+        | "COMPARISON_DATA_GAP"
+        | "COMPARISON_NOT_FOUND"
+        | "COMPARISON_REQUEST_CONFLICT";
       readonly message: string;
     };
   };
@@ -123,6 +159,41 @@ export const toApiErrorResponse = (error: unknown): ApiErrorResponse => {
           message: error.message,
         },
       },
+    };
+  }
+
+  if (error instanceof ComparisonActualsError) {
+    return {
+      status: 409,
+      body: { error: { code: "COMPARISON_ACTUALS_REQUIRED", message: error.message } },
+    };
+  }
+
+  if (error instanceof ComparisonLateError) {
+    return {
+      status: 409,
+      body: { error: { code: "COMPARISON_LATE", message: error.message } },
+    };
+  }
+
+  if (error instanceof ComparisonDataGapError) {
+    return {
+      status: 409,
+      body: { error: { code: "COMPARISON_DATA_GAP", message: error.message } },
+    };
+  }
+
+  if (error instanceof ComparisonNotFound) {
+    return {
+      status: 404,
+      body: { error: { code: "COMPARISON_NOT_FOUND", message: "Comparison not found." } },
+    };
+  }
+
+  if (error instanceof ComparisonRequestConflict) {
+    return {
+      status: 409,
+      body: { error: { code: "COMPARISON_REQUEST_CONFLICT", message: error.message } },
     };
   }
 
