@@ -1,9 +1,11 @@
+import { LeagueSetupDraftSchema } from "@metis/contracts";
 import { Layer, ManagedRuntime, Schema } from "effect";
 import { Hono } from "hono";
 import { Persistence } from "./db/persistence";
 import { toApiErrorResponse } from "./errors";
 import { HealthService } from "./health";
 import { decodeRequest } from "./http/validation";
+import { LeagueSetupService } from "./league/setup-service";
 import { NbaHttpClient, type NbaHttpClientOptions } from "./nba/http-client";
 import { PlayerStatsAsOfDateSchema } from "./nba/player-game-log";
 import { NbaService } from "./nba/service";
@@ -63,11 +65,11 @@ type ApiRuntimeDependencies = NbaHttpClientOptions & ScheduleServiceDependencies
 
 export const createApiRuntime = (databaseUrl?: string, dependencies: ApiRuntimeDependencies = {}) =>
   ManagedRuntime.make(
-    Layer.merge(
-      Layer.merge(
-        HealthService.layer.pipe(Layer.provide(Persistence.layer(databaseUrl))),
-        NbaService.layerFromHttpClient(),
+    Layer.mergeAll(
+      Layer.merge(HealthService.layer, LeagueSetupService.layer).pipe(
+        Layer.provide(Persistence.layer(databaseUrl)),
       ),
+      NbaService.layerFromHttpClient(),
       ScheduleService.layerFromHttpClient(dependencies),
     ).pipe(Layer.provide(NbaHttpClient.layer(dependencies))),
   );
@@ -79,6 +81,20 @@ export const createApp = (databaseUrl?: string, dependencies: ApiRuntimeDependen
   app.get("/api/health", async (context) => {
     const health = await runtime.runPromise(HealthService.use((service) => service.check));
     return context.json(health);
+  });
+
+  app.get("/api/league-setup", async (context) => {
+    const template = await runtime.runPromise(LeagueSetupService.use((service) => service.read));
+    return context.json({ template });
+  });
+
+  app.put("/api/league-setup", async (context) => {
+    const body: unknown = await context.req.json().catch(() => undefined);
+    const draft = await runtime.runPromise(decodeRequest(LeagueSetupDraftSchema)(body));
+    const template = await runtime.runPromise(
+      LeagueSetupService.use((service) => service.save(draft, new Date())),
+    );
+    return context.json({ template });
   });
 
   app.get("/api/nba/players", async (context) => {

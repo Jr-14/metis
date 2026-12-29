@@ -37,7 +37,15 @@ describe("API app", () => {
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
         .pluck()
         .all();
-      assert.deepStrictEqual(tables, ["__drizzle_migrations", "app_metadata"]);
+      assert.deepStrictEqual(tables, [
+        "__drizzle_migrations",
+        "app_metadata",
+        "league_roster_players",
+        "league_roster_positions",
+        "league_scoring_slots",
+        "league_setup",
+        "sqlite_sequence",
+      ]);
       assert.strictEqual(appMetadata.key.name, "key");
     } finally {
       database.close();

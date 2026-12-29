@@ -200,6 +200,9 @@ importers:
       '@hono/node-server':
         specifier: 2.2.0
         version: 2.2.0(hono@5.0.6)
+      '@metis/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       better-sqlite3:
         specifier: 13.2.0
         version: 13.2.0
@@ -237,6 +240,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@metis/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       effect:
         specifier: 4.2.2
         version: 4.2.2
@@ -247,6 +253,12 @@ importers:
       vite:
         specifier: 8.4.6
         version: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)
+
+  packages/contracts:
+    dependencies:
+      effect:
+        specifier: 4.2.2
+        version: 4.2.2
 
 packages:
 
