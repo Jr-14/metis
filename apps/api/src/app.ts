@@ -4,8 +4,9 @@ import { Persistence } from "./db/persistence";
 import { toApiErrorResponse } from "./errors";
 import { HealthService } from "./health";
 import { decodeRequest } from "./http/validation";
-import type { NbaHttpClientOptions } from "./nba/http-client";
+import { NbaHttpClient, type NbaHttpClientOptions } from "./nba/http-client";
 import { NbaService } from "./nba/service";
+import { ScheduleService, type ScheduleServiceDependencies } from "./schedule/service";
 
 const seasonSchema = Schema.String.pipe(
   Schema.check(
@@ -42,16 +43,21 @@ const rosterQuery = Schema.Struct({
   season: seasonSchema,
 });
 
-export const createApiRuntime = (databaseUrl?: string, nbaOptions: NbaHttpClientOptions = {}) =>
+type ApiRuntimeDependencies = NbaHttpClientOptions & ScheduleServiceDependencies;
+
+export const createApiRuntime = (databaseUrl?: string, dependencies: ApiRuntimeDependencies = {}) =>
   ManagedRuntime.make(
     Layer.merge(
-      HealthService.layer.pipe(Layer.provide(Persistence.layer(databaseUrl))),
-      NbaService.layer(nbaOptions),
-    ),
+      Layer.merge(
+        HealthService.layer.pipe(Layer.provide(Persistence.layer(databaseUrl))),
+        NbaService.layerFromHttpClient(),
+      ),
+      ScheduleService.layerFromHttpClient(dependencies),
+    ).pipe(Layer.provide(NbaHttpClient.layer(dependencies))),
   );
 
-export const createApp = (databaseUrl?: string, nbaOptions: NbaHttpClientOptions = {}) => {
-  const runtime = createApiRuntime(databaseUrl, nbaOptions);
+export const createApp = (databaseUrl?: string, dependencies: ApiRuntimeDependencies = {}) => {
+  const runtime = createApiRuntime(databaseUrl, dependencies);
   const app = new Hono();
 
   app.get("/api/health", async (context) => {
@@ -78,6 +84,19 @@ export const createApp = (databaseUrl?: string, nbaOptions: NbaHttpClientOptions
       NbaService.use((service) => service.getTeamRoster(teamId, query.season)),
     );
     return context.json({ season: query.season, teamId, players });
+  });
+
+  app.get("/api/schedule", async (context) => {
+    const schedule = await runtime.runPromise(
+      ScheduleService.use((service) =>
+        service.read({
+          season: context.req.query("season"),
+          startDate: context.req.query("startDate"),
+          endDate: context.req.query("endDate"),
+        }),
+      ),
+    );
+    return context.json(schedule);
   });
 
   app.onError((error, context) => {

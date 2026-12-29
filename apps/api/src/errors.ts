@@ -18,11 +18,23 @@ export class NbaDataError extends Schema.TaggedError<NbaDataError>()("NbaDataErr
   message: Schema.String,
 }) {}
 
+export class ScheduleUnavailableError extends Schema.TaggedError<ScheduleUnavailableError>()(
+  "ScheduleUnavailableError",
+  {
+    message: Schema.String,
+  },
+) {}
+
 export type ApiErrorResponse = {
-  readonly status: 400 | 502 | 500;
+  readonly status: 400 | 500 | 502 | 503;
   readonly body: {
     readonly error: {
-      readonly code: "VALIDATION_ERROR" | "NBA_UPSTREAM_ERROR" | "NBA_DATA_ERROR" | "SERVICE_ERROR";
+      readonly code:
+        | "VALIDATION_ERROR"
+        | "NBA_UPSTREAM_ERROR"
+        | "NBA_DATA_ERROR"
+        | "SERVICE_ERROR"
+        | "SCHEDULE_UNAVAILABLE";
       readonly message: string;
     };
   };
@@ -59,6 +71,18 @@ export const toApiErrorResponse = (error: unknown): ApiErrorResponse => {
       body: {
         error: {
           code: "NBA_DATA_ERROR",
+          message: error.message,
+        },
+      },
+    };
+  }
+
+  if (error instanceof ScheduleUnavailableError) {
+    return {
+      status: 503,
+      body: {
+        error: {
+          code: "SCHEDULE_UNAVAILABLE",
           message: error.message,
         },
       },
