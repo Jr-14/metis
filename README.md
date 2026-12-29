@@ -2,6 +2,8 @@
 
 NBA Fantasy Decision Model.
 
+See [Metis v1 architecture](docs/architecture.md) for the decision engine, replay, and testing design.
+
 ## Requirements
 
 - Node.js 24 or newer
