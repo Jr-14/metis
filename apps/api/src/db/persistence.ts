@@ -42,10 +42,14 @@ export class Persistence extends Context.Service<
 export const openDatabase = (databaseUrl: string | undefined = process.env.DATABASE_URL) => {
   const configuredPath = databaseUrl ?? "./data/metis.sqlite";
   if (configuredPath === ":memory:") {
-    return new Database(configuredPath);
+    const database = new Database(configuredPath);
+    database.pragma("foreign_keys = ON");
+    return database;
   }
 
   const databasePath = resolve(configuredPath);
   mkdirSync(dirname(databasePath), { recursive: true });
-  return new Database(databasePath);
+  const database = new Database(databasePath);
+  database.pragma("foreign_keys = ON");
+  return database;
 };

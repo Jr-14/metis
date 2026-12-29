@@ -1,6 +1,12 @@
-import { sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { Persistence } from "./db/persistence";
+import {
+  appMetadata,
+  leagueRosterPlayers,
+  leagueRosterPositions,
+  leagueScoringSlots,
+  leagueSetup,
+} from "./db/schema";
 import { ServiceError } from "./errors";
 
 export class HealthService extends Context.Service<
@@ -21,7 +27,15 @@ export class HealthService extends Context.Service<
       const persistence = yield* Persistence;
       const check = Effect.try({
         try: () => {
-          persistence.db.run(sql`SELECT 1`);
+          for (const table of [
+            appMetadata,
+            leagueSetup,
+            leagueScoringSlots,
+            leagueRosterPlayers,
+            leagueRosterPositions,
+          ]) {
+            persistence.db.select().from(table).limit(0).all();
+          }
           return { status: "ok", database: "ok" } as const;
         },
         catch: () => new ServiceError({ message: "Database health check failed." }),
