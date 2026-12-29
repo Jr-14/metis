@@ -1,4 +1,5 @@
 import { type PlayerStatVector, statKeys } from "../player-stats";
+import { candidateIdsProblem } from "./candidates";
 import {
   type Availability,
   add,
@@ -48,13 +49,8 @@ const preparePlan = (input: ComparisonInput, seed: number | null) => {
   const candidates = input.candidates
     .map((candidate) => ({ ...candidate, gameDate: input.decisionDate }))
     .sort((a, b) => a.playerId - b.playerId);
-  if (
-    candidates.length < 2 ||
-    candidates.length > 3 ||
-    new Set(candidates.map((candidate) => candidate.playerId)).size !== candidates.length
-  ) {
-    throw new RangeError("A comparison requires two or three distinct candidates.");
-  }
+  const problem = candidateIdsProblem(candidates.map(({ playerId }) => playerId));
+  if (problem) throw new RangeError(problem);
 
   const isPlaying = (start: Start) =>
     start.gameIds.length > 0 &&

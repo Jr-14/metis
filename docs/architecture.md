@@ -65,6 +65,25 @@ selected slot. Reject a candidate already assigned to another scoring slot that 
 candidates from the other automatic assignments on that day only. Reuse the assignments outside
 the selected slot across candidates and scenarios.
 
+[`planLineups`](../apps/api/src/comparisons/lineup-service.ts) reads both sides at the requested
+matchup revision from the decision date through matchup end. It returns `fixed` starts labeled
+`manual` or `projected` and a separate `candidates` list for the selected user slot. Each start
+includes its slot, listed date, NBA player ID and scheduled fantasy game IDs. Dated overrides
+remain separate, so a saved starter who is out keeps their assignment and contributes zero.
+
+For automatic starts, use one season-average line per distinct player with history on either
+roster, through the day before the decision. For FG% and FT%, pool the per-game makes and
+attempts to get a reference rate. Each player's contribution is `makes − rate × attempts`.
+Negate turnovers and use the other six per-game counts directly. Sum the nine population
+z-scores, giving zero weight to categories with no variation. Missing team or history for a
+potential starter blocks planning; an eligible player cannot lose an open slot by default
+because their data is missing.
+
+On each side and date, consider scheduled players in descending score order, breaking ties by
+lower NBA player ID. Try open eligible slots in slot ID order, moving earlier starters to
+other eligible slots if needed to fit another player. This maximizes starts first, then the
+sum of their scores, including when filling the last slot requires a negative score.
+
 Use two season-to-date reference methods:
 
 - **Season-average point benchmark:** Aggregate each player's historical per-game averages into
