@@ -89,6 +89,8 @@ at least five categories as distinct secondary measures.
 
 ## Make the result explain itself
 
+See [UI design principles](ui-design.md) for the browser experience requirements.
+
 Lead with the recommended starter or tied leaders, the gap in expected category wins, and what
 could change the recommendation. Return category contributions from the scorer: the difference in
 `P(win) + 0.5 × P(tie)` for each category adds up to the headline gap. Distinguish sampling error in

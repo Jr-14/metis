@@ -51,6 +51,12 @@ Metis is a replayable start/sit decision engine with a browser workflow. See
   inputs, and result snapshots distinct. Preserve edits on failure and show what blocks the next
   action. Lead with the recommendation, its margin, and what could flip it. Use the engine's
   category contributions and scenario results, with text for distinctions conveyed visually.
+- **No optimistic updates.** Use [immediate intent](docs/ui-design.md#immediate-intent) for
+  server-backed writes. Acknowledge the action promptly and keep its pending state separate from
+  the last confirmed state. Update saved views only from server-confirmed state. Keep unrelated
+  actions available and preserve drafts when a write is rejected. Treat a lost response as an
+  unknown outcome; reconcile with the server before reporting success or failure. For a retry of
+  the same comparison request, reuse its request key and inputs.
 
 ## SQL, transactions, and evolution
 
