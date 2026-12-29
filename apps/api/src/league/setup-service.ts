@@ -27,6 +27,14 @@ export type LeagueSetupServiceShape = {
 };
 
 const serviceError = (message: string) => new ServiceError({ message });
+const persistenceFailure = (cause: unknown) => ({
+  summary:
+    cause instanceof Error && cause.name === "SqliteError"
+      ? `${cause.name}: ${cause.message}`
+      : cause instanceof Error
+        ? cause.name
+        : "A non-Error database exception was thrown.",
+});
 
 const readTemplate = Effect.fnUntraced(function* (
   persistence: Persistence["Service"],
@@ -75,8 +83,13 @@ const readTemplate = Effect.fnUntraced(function* (
         })),
       });
     },
-    catch: () => serviceError("The saved league setup could not be read."),
-  });
+    catch: persistenceFailure,
+  }).pipe(
+    Effect.tapError((failure) =>
+      Effect.logError("League setup database read failed", { error: failure.summary }),
+    ),
+    Effect.mapError(() => serviceError("The saved league setup could not be read.")),
+  );
   return template;
 });
 
@@ -186,8 +199,13 @@ const saveTemplate = Effect.fnUntraced(function* (
           rosterPlayers,
         });
       }),
-    catch: () => serviceError("The league setup could not be saved."),
-  });
+    catch: persistenceFailure,
+  }).pipe(
+    Effect.tapError((failure) =>
+      Effect.logError("League setup database save failed", { error: failure.summary }),
+    ),
+    Effect.mapError(() => serviceError("The league setup could not be saved.")),
+  );
   return template;
 });
 

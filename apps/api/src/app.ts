@@ -1,5 +1,5 @@
 import { LeagueSetupDraftSchema } from "@metis/contracts";
-import { Layer, ManagedRuntime, Schema } from "effect";
+import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { Hono } from "hono";
 import { Persistence } from "./db/persistence";
 import { toApiErrorResponse } from "./errors";
@@ -147,8 +147,18 @@ export const createApp = (databaseUrl?: string, dependencies: ApiRuntimeDependen
     return context.json(schedule);
   });
 
-  app.onError((error, context) => {
+  app.onError(async (error, context) => {
     const response = toApiErrorResponse(error);
+    if (response.status >= 500) {
+      await runtime.runPromise(
+        Effect.logError("API request failed", {
+          method: context.req.method,
+          path: context.req.path,
+          status: response.status,
+          errorType: error instanceof Error ? error.name : typeof error,
+        }),
+      );
+    }
     return context.json(response.body, response.status);
   });
 
