@@ -73,6 +73,7 @@ describe("API app", () => {
         "league_scoring_slots",
         "league_setup",
         "matchup_availability",
+        "matchup_comparisons",
         "matchup_lineup_slots",
         "matchup_opponents",
         "matchups",

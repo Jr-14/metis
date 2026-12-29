@@ -1,6 +1,8 @@
 import type {
   Actuals,
   AvailabilityStatus,
+  ComparisonResult,
+  ComparisonSnapshot,
   LeagueTemplate,
   ScoringSlotType,
   YahooPosition,
@@ -196,5 +198,40 @@ export const matchupAvailability = sqliteTable(
     ),
     check("matchup_availability_name", sql`length(trim(${table.displayName})) > 0`),
     check("matchup_availability_team", sql`${table.teamId} > 0`),
+  ],
+);
+
+export const matchupComparisons = sqliteTable(
+  "matchup_comparisons",
+  {
+    id: text("id").primaryKey(),
+    matchupId: text("matchup_id")
+      .notNull()
+      .references(() => matchups.id, { onDelete: "cascade" }),
+    requestKey: text("request_key").notNull(),
+    requestFingerprint: text("request_fingerprint").notNull(),
+    matchupRevision: integer("matchup_revision").notNull(),
+    decisionDate: text("decision_date").notNull(),
+    slotId: integer("slot_id").notNull(),
+    candidateIds: text("candidate_ids", { mode: "json" }).$type<readonly number[]>().notNull(),
+    snapshot: text("snapshot", { mode: "json" }).$type<ComparisonSnapshot>().notNull(),
+    result: text("result", { mode: "json" }).$type<ComparisonResult>().notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("matchup_comparisons_request_key").on(table.matchupId, table.requestKey),
+    index("matchup_comparisons_order").on(table.matchupId, table.createdAt, table.id),
+    check("matchup_comparisons_revision", sql`${table.matchupRevision} > 0`),
+    check(
+      "matchup_comparisons_decision_date",
+      sql`date(${table.decisionDate}) IS ${table.decisionDate}`,
+    ),
+    check("matchup_comparisons_slot", sql`${table.slotId} > 0`),
+    check(
+      "matchup_comparisons_candidates",
+      sql`json_array_length(${table.candidateIds}) BETWEEN 2 AND 3`,
+    ),
+    check("matchup_comparisons_snapshot", sql`json_type(${table.snapshot}) IS 'object'`),
+    check("matchup_comparisons_result", sql`json_type(${table.result}) IS 'object'`),
   ],
 );

@@ -1,4 +1,5 @@
 import {
+  ComparisonRunRequestSchema,
   CreateMatchupSchema,
   LeagueSetupDraftSchema,
   MatchupDaySchema,
@@ -8,6 +9,7 @@ import {
 } from "@metis/contracts";
 import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import { Hono } from "hono";
+import { ComparisonService } from "./comparisons/service";
 import { Persistence } from "./db/persistence";
 import { toApiErrorResponse } from "./errors";
 import { HealthService } from "./health";
@@ -77,21 +79,28 @@ const playerIdSchema = Schema.NumberFromString.pipe(
 
 type ApiRuntimeDependencies = NbaHttpClientOptions & ScheduleServiceDependencies;
 
-export const createApiRuntime = (databaseUrl?: string, dependencies: ApiRuntimeDependencies = {}) =>
-  ManagedRuntime.make(
-    Layer.mergeAll(
-      Layer.mergeAll(
-        HealthService.layer,
-        LeagueSetupService.layer,
-        MatchupService.layer,
-        DailyLineupService.layer,
-      ).pipe(
-        Layer.provide(Persistence.layer(databaseUrl)),
-        Layer.provideMerge(NbaService.layerFromHttpClient()),
-      ),
-      ScheduleService.layerFromHttpClient(dependencies),
-    ).pipe(Layer.provide(NbaHttpClient.layer(dependencies))),
+export const createApiRuntime = (
+  databaseUrl?: string,
+  dependencies: ApiRuntimeDependencies = {},
+) => {
+  const http = NbaHttpClient.layer(dependencies);
+  const application = Layer.mergeAll(
+    HealthService.layer,
+    LeagueSetupService.layer,
+    MatchupService.layer,
+    DailyLineupService.layer,
+  ).pipe(
+    Layer.provideMerge(Persistence.layer(databaseUrl)),
+    Layer.provideMerge(NbaService.layerFromHttpClient().pipe(Layer.provide(http))),
   );
+  const applicationWithSchedule = Layer.mergeAll(
+    application,
+    ScheduleService.layerFromHttpClient(dependencies).pipe(Layer.provide(http)),
+  );
+  return ManagedRuntime.make(
+    ComparisonService.layer(dependencies).pipe(Layer.provideMerge(applicationWithSchedule)),
+  );
+};
 
 export const createApp = (databaseUrl?: string, dependencies: ApiRuntimeDependencies = {}) => {
   const runtime = createApiRuntime(databaseUrl, dependencies);
@@ -190,6 +199,44 @@ export const createApp = (databaseUrl?: string, dependencies: ApiRuntimeDependen
       { signal: context.req.raw.signal },
     );
     return context.json(team);
+  });
+
+  const comparisonsPath = "/api/matchups/:id/comparisons";
+  app.post(comparisonsPath, async (context) => {
+    const id = await runtime.runPromise(decodeRequest(MatchupIdSchema)(context.req.param("id")));
+    const body: unknown = await context.req.json().catch(() => undefined);
+    const input = await runtime.runPromise(
+      decodeRequest(ComparisonRunRequestSchema, { onExcessProperty: "error" })(body),
+    );
+    const result = await runtime.runPromise(
+      ComparisonService.use((service) => service.run(id, input)),
+      { signal: context.req.raw.signal },
+    );
+    if (result.kind === "no-start-decision") return context.json(result);
+    context.header("Location", `${comparisonsPath.replace(":id", id)}/${result.comparison.id}`);
+    return context.json(result, result.created ? 201 : 200);
+  });
+
+  app.get(comparisonsPath, async (context) => {
+    const id = await runtime.runPromise(decodeRequest(MatchupIdSchema)(context.req.param("id")));
+    const offset = await runtime.runPromise(
+      decodeRequest(matchupOffset)(context.req.query("offset") ?? "0"),
+    );
+    const page = await runtime.runPromise(
+      ComparisonService.use((service) => service.list(id, offset)),
+    );
+    return context.json(page);
+  });
+
+  app.get(`${comparisonsPath}/:comparisonId`, async (context) => {
+    const id = await runtime.runPromise(decodeRequest(MatchupIdSchema)(context.req.param("id")));
+    const comparisonId = await runtime.runPromise(
+      decodeRequest(MatchupIdSchema)(context.req.param("comparisonId")),
+    );
+    const comparison = await runtime.runPromise(
+      ComparisonService.use((service) => service.read(id, comparisonId)),
+    );
+    return context.json(comparison);
   });
 
   app.get("/api/nba/players", async (context) => {
