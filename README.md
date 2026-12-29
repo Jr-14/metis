@@ -6,7 +6,7 @@ See [Metis v1 architecture](docs/architecture.md) for the decision engine, repla
 
 ## Requirements
 
-- Node.js 24 or newer
+- Node.js 24.11+ on the 24.x line, or Node.js 26+
 - pnpm 12.31.0 (use Corepack when available, or install with
   `npm install --global pnpm@12.31.0`)
 
@@ -26,6 +26,14 @@ both return the API health response.
 The API stores SQLite data in `apps/api/data/metis.sqlite` by default. Set
 `DATABASE_URL` to another filesystem path before running migrations or the API
 to use a different database. Tests use an isolated in-memory database.
+
+The backend exposes `GET /api/nba/players?q=<name>&season=YYYY-YY` and
+`GET /api/nba/teams/<teamId>/roster?season=YYYY-YY` for NBA player lookup.
+Requests use the NBA Swagger proxy from the server; set `NBA_API_BASE_URL` to
+override its default base URL. Successful directory and team roster results are
+cached in the API for up to one minute. Upstream requests have a 15-second
+deadline. Players without a current team return `teamId` and `teamAbbreviation`
+as `null`.
 
 ## Workspace commands
 
@@ -48,9 +56,9 @@ not a feature-specific schema. Drizzle records completed migrations, so running
 
 ## Test tools
 
-API tests use Node's built-in test runner with `fast-check` available for property
-tests. The web workspace includes Playwright Test for browser tests. Install its
-Chromium browser separately:
+API tests use Vitest, with `@effect/vitest` for Effect programs and `fast-check`
+for property tests. The web workspace includes Playwright Test for browser tests.
+Install its Chromium browser separately:
 
 ```sh
 pnpm --filter @metis/web exec playwright install chromium
