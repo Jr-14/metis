@@ -87,6 +87,26 @@ turnovers and count a tie as half a category win. Rank by expected category wins
 leaders. Report matchup win odds (`P(categories won > categories lost)`) and the chance of winning
 at least five categories as distinct secondary measures.
 
+### Replaying the baselines
+
+[`simulateComparison` and `seasonAverageBenchmark`](../apps/api/src/comparisons/simulation.ts)
+take the same validated assignments. Supply all fixed starts on both sides, then the two or three
+choices for the user's decision slot separately. An empty list of game IDs means a confirmed off
+day. Preserve the order of each player's eligible history rows in the snapshot.
+
+`uniform-whole-game-v1` uses an unsigned 32-bit seed and `pure-rand` 8.4.2's Mersenne Twister
+and uniform integer sampler. Each trial draws with replacement in ascending player ID, then
+string game ID order. The sit scenarios reuse that trial's draws so only the specified absence
+changes. A change in the set of leaders includes entering or leaving a tie. `season-average-v1`
+scores a single outcome using exact fractional averages; its zeroes and ones indicate the
+outcome of that benchmark. Both use the `nine-category-v1` scorer.
+
+Every pair reports the lower player ID minus the higher, even if the ranking changes. The sample
+standard deviation measures trial-to-trial variation; dividing it by the square root of the trial
+count gives the standard error of the estimated gap. Projection summaries exclude actuals and
+count only defined values for each shooting ratio. The mean is `null` with no defined trials;
+the sample standard deviation is `null` with fewer than two.
+
 ## Make the result explain itself
 
 See [UI design principles](ui-design.md) for the browser experience requirements.

@@ -8,6 +8,9 @@ import {
   SchemaIssue,
 } from "effect";
 import { NbaDataError } from "../errors";
+import type { PlayerStatVector } from "../player-stats";
+
+export type { PlayerStatVector } from "../player-stats";
 
 const invalidValue = (input: string, options: SchemaAST.ParseOptions, message: string) =>
   Effect.fail(new SchemaIssue.InvalidValue({ message }, input, options));
@@ -123,20 +126,6 @@ const PlayerGameLogEntrySchema = Schema.Struct({
 });
 
 export type PlayerGameLogEntry = typeof PlayerGameLogEntrySchema.Type;
-
-export type PlayerStatVector = {
-  readonly fgm: number;
-  readonly fga: number;
-  readonly ftm: number;
-  readonly fta: number;
-  readonly threePointersMade: number;
-  readonly points: number;
-  readonly rebounds: number;
-  readonly assists: number;
-  readonly steals: number;
-  readonly blocks: number;
-  readonly turnovers: number;
-};
 
 export type PlayerSeasonStats =
   | {
