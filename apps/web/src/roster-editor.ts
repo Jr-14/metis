@@ -1,6 +1,7 @@
 import {
   isEligibleForSlot,
   NbaPlayerDirectoryEntrySchema,
+  nbaSeason,
   PlayerSearchResponseSchema,
   scoringSlotTypes,
   YahooPositionSchema,
@@ -11,12 +12,6 @@ import { AsyncResult } from "effect/reactivity";
 import { Component, Query, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { requestJson } from "./api";
-
-const nbaSeason = (date: string): string => {
-  const day = date || new Date().toISOString();
-  const startYear = Number(day.slice(0, 4)) - (day.slice(5, 7) < "10" ? 1 : 0);
-  return `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
-};
 
 class SearchNbaPlayers extends Query.Service<SearchNbaPlayers>()("roster/SearchNbaPlayers", {
   args: { query: Schema.String, season: Schema.String },
@@ -60,7 +55,10 @@ export const RosterEditor = Html.component({
       args: ({ model, props }) =>
         model.query.trim().length < 2
           ? undefined
-          : { query: model.query.trim(), season: nbaSeason(props.date) },
+          : {
+              query: model.query.trim(),
+              season: nbaSeason(props.date || new Date().toISOString()),
+            },
       dropPrevious: true,
     },
   },

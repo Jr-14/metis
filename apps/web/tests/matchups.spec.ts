@@ -7,7 +7,6 @@ import { Schema } from "effect";
 import { createServer } from "vite";
 import { createApp } from "../../api/src/app";
 import { migrateDatabase } from "../../api/src/db/migrate";
-import { openDatabase } from "../../api/src/db/persistence";
 
 let server: Awaited<ReturnType<typeof createServer>>;
 let url: string;
@@ -33,8 +32,23 @@ test.beforeEach(async ({ page }) => {
   const now = new Date("2026-12-29T14:00:00Z");
   app = createApp(database, {
     now: () => now,
-    fetch: async () =>
-      Response.json({
+    fetch: async (request) => {
+      const endpoint = new URL(request instanceof Request ? request.url : request);
+      if (endpoint.pathname.endsWith("/commonteamroster")) {
+        return Response.json({
+          resultSets: [
+            {
+              name: "CommonTeamRoster",
+              headers: ["TeamID", "PLAYER_ID", "PLAYER"],
+              rowSet: [
+                [1610612738, 202, "Jordan Forward"],
+                [1610612738, 303, "Boston Center"],
+              ],
+            },
+          ],
+        });
+      }
+      return Response.json({
         resultSets: [
           {
             name: "CommonAllPlayers",
@@ -45,7 +59,8 @@ test.beforeEach(async ({ page }) => {
             ],
           },
         ],
-      }),
+      });
+    },
   });
   await page.clock.setFixedTime(now);
   await page.route("**/api/**", async (route) => {
@@ -122,18 +137,12 @@ test("creates, corrects and reopens a matchup independently of later league edit
   await page.getByRole("button", { name: "Create matchup" }).click();
   await expect(page.getByRole("status")).toHaveText("Matchup saved.");
   await expect(page).toHaveURL(/\/matchups\/[\da-f-]{36}$/);
-  const path = `/api${new URL(page.url()).pathname}`;
-  const saved = Schema.decodeUnknownSync(MatchupSchema)(await (await app.request(path)).json());
-  const slot = saved.template.scoringSlots.find(({ type }) => type === "PF");
-  if (!slot) throw new Error("Missing PF slot.");
-  const db = openDatabase(join(directory, "test.sqlite"));
-  try {
-    db.prepare(`INSERT INTO matchup_lineup_slots (matchup_id, side, date, slot_id, nba_player_id)
-      VALUES (?, 'opponent', ?, ?, 202)`).run(saved.id, saved.endDate, slot.id);
-  } finally {
-    db.close();
-  }
-  await page.reload();
+  await page.getByRole("link", { name: "Daily lineups & availability" }).click();
+  await page.getByRole("link", { name: "2027-01-03" }).click();
+  await page.getByLabel("Opponent PF 1").selectOption("202");
+  await page.getByRole("button", { name: "Save day" }).click();
+  await expect(page.getByRole("status")).toHaveText("Day saved.");
+  await page.getByRole("link", { name: "Back to matchup" }).click();
   await expect(page.getByLabel("Your FGM")).toHaveValue("7");
   await expect(page.getByLabel("Opponent REB")).toHaveValue("9");
   await expect(page.getByLabel("Opponent BLK")).toHaveValue("0");
@@ -148,6 +157,16 @@ test("creates, corrects and reopens a matchup independently of later league edit
   await expect(page.getByRole("alert")).toContainText(
     "2027-01-03 · PF 1 · Jordan Forward is no longer eligible.",
   );
+  await page.getByRole("link", { name: "Correct PF 1 on 2027-01-03" }).click();
+  await expect(page.getByLabel("Opponent PF 1")).toHaveValue("202");
+  await expect(page.getByRole("alert")).toContainText("no longer eligible");
+  await page.getByLabel("Opponent PF 1").selectOption("unset");
+  await page.getByLabel("Opponent SF 1").selectOption("202");
+  await page.getByRole("button", { name: "Save day" }).click();
+  await expect(page.getByRole("status")).toHaveText("Day saved.");
+  await page.getByRole("link", { name: "Back to matchup" }).click();
+  await expect(page.getByLabel("Opponent REB")).toHaveValue("10");
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await page.getByRole("link", { name: "League setup" }).click();
   await page.getByLabel("C scoring slot count", { exact: true }).fill("1");
   await page.getByRole("button", { name: "Remove" }).click();
@@ -231,5 +250,140 @@ test("retains the draft on a stale save and protects unsaved edits on navigation
   await (await dialog).dismiss();
   await leave;
   await expect(page.getByLabel("Totals through")).toHaveValue("2026-12-28");
+  await expect(page.getByText("You have unsaved edits.")).toBeVisible();
+});
+
+const openDay = async (page: Page) => {
+  await seedLeague();
+  await start(page);
+  await add(page, "Jordan", "PF");
+  await page.getByRole("button", { name: "Create matchup" }).click();
+  await page.getByRole("link", { name: "Daily lineups & availability" }).click();
+  await expect(page.getByLabel("Your PG 1")).toHaveValue("unset");
+};
+
+test("saves daily starters, intentional empties and roster and teammate availability", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await openDay(page);
+  const pg = page.getByLabel("Your PG 1");
+  const center = page.getByLabel("Your C 2");
+  const opponent = page.getByLabel("Opponent F 1");
+  const guardStatus = page.getByLabel("Alex Guard availability");
+  const forwardStatus = page.getByLabel("Jordan Forward availability");
+  const teammateStatus = page.getByLabel("Boston Center availability");
+  const save = page.getByRole("button", { name: "Save day" });
+  await pg.selectOption("101");
+  await expect(page.getByLabel("Your G 1").locator('option[value="101"]')).toBeDisabled();
+  await expect(center.locator('option[value="101"]')).toHaveCount(0);
+  await center.selectOption("empty");
+  await opponent.selectOption("202");
+  await page.getByLabel("Opponent UTIL 1").selectOption("empty");
+  await guardStatus.selectOption("out");
+  await forwardStatus.selectOption("expected");
+  await page.getByLabel("Show teammates of").selectOption("202");
+  await teammateStatus.selectOption("questionable");
+  await page.getByLabel("Show teammates of").selectOption("");
+  await expect(teammateStatus).toHaveValue("questionable");
+  await save.click();
+  await expect(page.getByRole("status")).toHaveText("Day saved.");
+  await page.reload();
+  await expect(pg).toHaveValue("101");
+  await expect(center).toHaveValue("empty");
+  await expect(opponent).toHaveValue("202");
+  await expect(page.getByLabel("Opponent UTIL 1")).toHaveValue("empty");
+  await expect(guardStatus).toHaveValue("out");
+  await expect(forwardStatus).toHaveValue("expected");
+  await expect(teammateStatus).toHaveValue("questionable");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.getByRole("link", { name: "2026-12-29" }).click();
+  await expect(pg).toHaveValue("unset");
+  await expect(center).toHaveValue("unset");
+  await expect(guardStatus).toHaveValue("default");
+  await expect(teammateStatus).toHaveCount(0);
+  await page.getByRole("link", { name: "2026-12-28" }).click();
+  await pg.selectOption("unset");
+  await guardStatus.selectOption("default");
+  await teammateStatus.selectOption("default");
+  await save.click();
+  await expect(page.getByRole("status")).toHaveText("Day saved.");
+  await page.reload();
+  await expect(pg).toHaveValue("unset");
+  await expect(center).toHaveValue("empty");
+  await expect(guardStatus).toHaveValue("default");
+  await expect(teammateStatus).toHaveCount(0);
+  await expect(forwardStatus).toHaveValue("expected");
+});
+
+test("reconciles a lost day save, preserves newer edits and warns before leaving stale drafts", async ({
+  page,
+}) => {
+  await openDay(page);
+  const pg = page.getByLabel("Your PG 1");
+  const guard = page.getByLabel("Alex Guard availability");
+  await pg.selectOption("101");
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route(
+    "**/api/matchups/*/days/*",
+    async (route) => {
+      const request = route.request();
+      const response = await app.request(request.url(), {
+        method: "PATCH",
+        body: request.postData(),
+      });
+      expect(response.status).toBe(200);
+      await pending;
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Save day" }).click();
+  await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  await expect(page.getByText(/Last confirmed: .*Version 1 · 0 starters/)).toBeVisible();
+  await guard.selectOption("out");
+  finish();
+  await expect(page.getByRole("status")).toContainText("Newer edits are still unsaved");
+  await expect(pg).toHaveValue("101");
+  await expect(guard).toHaveValue("out");
+  const response = await app.request(`/api${new URL(page.url()).pathname}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      expectedRevision: 2,
+      slots: [],
+      availability: [{ nbaPlayerId: 101, status: "questionable" }],
+    }),
+  });
+  expect(response.status).toBe(200);
+  await page.getByRole("button", { name: "Save day" }).click();
+  await expect(page.getByRole("alert")).toContainText("This matchup changed.");
+  const dialog = page.waitForEvent("dialog");
+  const leave = page.getByRole("link", { name: "2026-12-29" }).click();
+  await (await dialog).dismiss();
+  await leave;
+  await expect(guard).toHaveValue("out");
+});
+
+test("keeps the daily draft when neither the save nor the read back responds", async ({ page }) => {
+  await openDay(page);
+  const guard = page.getByLabel("Alex Guard availability");
+  await guard.selectOption("questionable");
+  const requests: string[] = [];
+  await page.route("**/api/matchups/*/days/*", async (route) => {
+    requests.push(route.request().method());
+    await route.abort();
+  });
+  await page.getByRole("button", { name: "Save day" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "couldn't confirm whether this day was saved",
+  );
+  expect(requests).toEqual(["PATCH", "GET"]);
+  await expect(guard).toHaveValue("questionable");
+  await expect(
+    page.getByText(/Last confirmed: .*Version 1 · 0 starters · 0 overrides/),
+  ).toBeVisible();
   await expect(page.getByText("You have unsaved edits.")).toBeVisible();
 });

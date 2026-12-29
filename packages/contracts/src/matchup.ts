@@ -18,7 +18,7 @@ export type Stat = (typeof statKeys)[number];
 
 export const MatchupIdSchema = Schema.String.check(Schema.isUUID(4));
 const PositiveInteger = Schema.Int.check(Schema.isGreaterThan(0));
-const CalendarDate = Schema.String.check(
+export const CalendarDate = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/, { message: "Enter a date in YYYY-MM-DD format." }),
   Schema.makeFilter((date) => {
     const parsed = DateTime.make(`${date}T00:00:00Z`);

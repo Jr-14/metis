@@ -28,6 +28,9 @@ const lookupCachePolicy = {
 };
 
 export type NbaServiceShape = {
+  readonly getPlayerDirectory: (
+    season: string,
+  ) => Effect.Effect<ReadonlyArray<NbaPlayerDirectoryEntry>, NbaServiceError>;
   readonly searchPlayers: (
     season: string,
     query: string,
@@ -268,6 +271,7 @@ export class NbaService extends Context.Service<NbaService, NbaServiceShape>()("
         );
 
         return NbaService.of({
+          getPlayerDirectory: (season) => Cache.get(playerDirectories, season),
           searchPlayers: (season, query) =>
             Cache.get(playerDirectories, season).pipe(
               Effect.map((players) => {

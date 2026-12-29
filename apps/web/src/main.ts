@@ -1,8 +1,9 @@
-import { MatchupIdSchema } from "@metis/contracts";
+import { MatchupDaySchema, MatchupIdSchema } from "@metis/contracts";
 import { Effect, Layer, Result, Schema } from "effect";
 import { Component, Head, Query } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
 import { LeagueSetupApp } from "./league-setup";
+import { DailyEditor } from "./matchups/daily-editor";
 import { MatchupEditor } from "./matchups/editor";
 import { MatchupListPage } from "./matchups/list";
 import "./style.css";
@@ -26,6 +27,10 @@ const App = Html.component({
         if (path === "/matchups") return MatchupListPage(h, {});
         if (path === "/matchups/new")
           return MatchupEditor(h, { props: { id: newId, creating: true } });
+        const day = Schema.decodeUnknownResult(MatchupDaySchema)(
+          path.match(/^\/matchups\/(?<id>[^/]+)\/days\/(?<date>[^/]+)$/)?.groups,
+        );
+        if (Result.isSuccess(day)) return DailyEditor(h, { props: day.success });
         const id = Schema.decodeUnknownResult(MatchupIdSchema)(
           path.match(/^\/matchups\/([^/]+)$/)?.[1],
         );

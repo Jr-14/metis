@@ -1,7 +1,9 @@
 import {
   CreateMatchupSchema,
   LeagueSetupDraftSchema,
+  MatchupDaySchema,
   MatchupIdSchema,
+  UpdateDaySchema,
   UpdateMatchupSchema,
 } from "@metis/contracts";
 import { Effect, Layer, ManagedRuntime, Schema } from "effect";
@@ -11,6 +13,7 @@ import { toApiErrorResponse } from "./errors";
 import { HealthService } from "./health";
 import { decodeRequest } from "./http/validation";
 import { LeagueSetupService } from "./league/setup-service";
+import { DailyLineupService } from "./matchups/daily-service";
 import { MatchupService } from "./matchups/service";
 import { NbaHttpClient, type NbaHttpClientOptions } from "./nba/http-client";
 import { PlayerStatsAsOfDateSchema } from "./nba/player-game-log";
@@ -77,10 +80,15 @@ type ApiRuntimeDependencies = NbaHttpClientOptions & ScheduleServiceDependencies
 export const createApiRuntime = (databaseUrl?: string, dependencies: ApiRuntimeDependencies = {}) =>
   ManagedRuntime.make(
     Layer.mergeAll(
-      Layer.mergeAll(HealthService.layer, LeagueSetupService.layer, MatchupService.layer).pipe(
+      Layer.mergeAll(
+        HealthService.layer,
+        LeagueSetupService.layer,
+        MatchupService.layer,
+        DailyLineupService.layer,
+      ).pipe(
         Layer.provide(Persistence.layer(databaseUrl)),
+        Layer.provideMerge(NbaService.layerFromHttpClient()),
       ),
-      NbaService.layerFromHttpClient(),
       ScheduleService.layerFromHttpClient(dependencies),
     ).pipe(Layer.provide(NbaHttpClient.layer(dependencies))),
   );
@@ -150,6 +158,38 @@ export const createApp = (databaseUrl?: string, dependencies: ApiRuntimeDependen
       MatchupService.use((service) => service.update(id, input)),
     );
     return context.json(matchup);
+  });
+
+  const dayPath = "/api/matchups/:id/days/:date";
+  app.get(dayPath, async (context) => {
+    const day = await runtime.runPromise(decodeRequest(MatchupDaySchema)(context.req.param()));
+    const saved = await runtime.runPromise(DailyLineupService.use((service) => service.read(day)));
+    return context.json(saved);
+  });
+
+  app.patch(dayPath, async (context) => {
+    const day = await runtime.runPromise(decodeRequest(MatchupDaySchema)(context.req.param()));
+    const body: unknown = await context.req.json().catch(() => undefined);
+    const input = await runtime.runPromise(
+      decodeRequest(UpdateDaySchema, { onExcessProperty: "error" })(body),
+    );
+    const saved = await runtime.runPromise(
+      DailyLineupService.use((service) => service.update(day, input)),
+      { signal: context.req.raw.signal },
+    );
+    return context.json(saved);
+  });
+
+  app.get(`${dayPath}/teammates/:playerId`, async (context) => {
+    const day = await runtime.runPromise(decodeRequest(MatchupDaySchema)(context.req.param()));
+    const playerId = await runtime.runPromise(
+      decodeRequest(playerIdSchema)(context.req.param("playerId")),
+    );
+    const team = await runtime.runPromise(
+      DailyLineupService.use((service) => service.teammates(day, playerId)),
+      { signal: context.req.raw.signal },
+    );
+    return context.json(team);
   });
 
   app.get("/api/nba/players", async (context) => {
