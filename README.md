@@ -6,7 +6,7 @@ See [Metis v1 architecture](docs/architecture.md) for the decision engine, repla
 
 ## Requirements
 
-- Node.js 24 or newer
+- Node.js 24.11+ on the 24.x line, or Node.js 26+
 - pnpm 12.31.0 (use Corepack when available, or install with
   `npm install --global pnpm@12.31.0`)
 
