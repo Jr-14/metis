@@ -30,9 +30,10 @@ to use a different database. Tests use an isolated in-memory database.
 The backend exposes `GET /api/nba/players?q=<name>&season=YYYY-YY` and
 `GET /api/nba/teams/<teamId>/roster?season=YYYY-YY` for NBA player lookup.
 Requests use the NBA Swagger proxy from the server; set `NBA_API_BASE_URL` to
-override its default base URL. Directory and team roster results are reused
-within the API process, and players without a current team return `teamId` and
-`teamAbbreviation` as `null`.
+override its default base URL. Successful directory and team roster results are
+cached in the API for up to one minute. Upstream requests have a 15-second
+deadline. Players without a current team return `teamId` and `teamAbbreviation`
+as `null`.
 
 ## Workspace commands
 

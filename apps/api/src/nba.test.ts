@@ -1,5 +1,8 @@
 import { assert, expect, it } from "@effect/vitest";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { createApp } from "./app";
+import { NbaService } from "./nba/service";
 
 const playerDirectoryFixture = {
   resultSets: [
@@ -269,7 +272,91 @@ it("NBA upstream failures and malformed responses have distinct API errors", asy
   );
 });
 
-it("the shared response cache evicts old team results", async () => {
+it.effect(
+  "player directories and team rosters are reloaded when their cache entries expire",
+  () => {
+    const requestedUrls: URL[] = [];
+    const layer = NbaService.layer({
+      fetch: makeFixtureFetch(
+        (url) =>
+          Response.json(
+            url.pathname.endsWith("/commonallplayers") ? playerDirectoryFixture : rosterFixture,
+          ),
+        requestedUrls,
+      ),
+    });
+
+    return Effect.gen(function* () {
+      const nba = yield* NbaService;
+      const lookupBoth = Effect.all([
+        nba.searchPlayers("2026-27", "Alex"),
+        nba.getTeamRoster(1610612747, "2026-27"),
+      ]);
+
+      yield* lookupBoth;
+      yield* TestClock.adjust("59 seconds");
+      yield* lookupBoth;
+      assert.lengthOf(requestedUrls, 2);
+
+      yield* TestClock.adjust("1 second");
+      yield* lookupBoth;
+      assert.deepStrictEqual(
+        requestedUrls.map((url) => url.pathname),
+        [
+          "/api/stats/commonallplayers",
+          "/api/stats/commonteamroster",
+          "/api/stats/commonallplayers",
+          "/api/stats/commonteamroster",
+        ],
+      );
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+for (const stalledStage of ["headers", "body"] as const) {
+  it.effect(
+    `a stalled NBA response (${stalledStage}) aborts and allows the lookup to retry`,
+    () => {
+      const requestSignals: Array<AbortSignal | null | undefined> = [];
+      const layer = NbaService.layer({
+        maxConcurrency: 1,
+        fetch: async (_, options) => {
+          requestSignals.push(options?.signal);
+          if (requestSignals.length > 1) return Response.json(rosterFixture);
+          if (stalledStage === "headers") return new Promise<Response>(() => {});
+          return new Response(new ReadableStream());
+        },
+      });
+
+      return Effect.gen(function* () {
+        const nba = yield* NbaService;
+        const lookup = nba.getTeamRoster(1610612747, "2026-27");
+        const first = yield* lookup.pipe(Effect.flip, Effect.forkChild({ startImmediately: true }));
+        const shared = yield* lookup.pipe(
+          Effect.flip,
+          Effect.forkChild({ startImmediately: true }),
+        );
+        assert.lengthOf(requestSignals, 1);
+
+        yield* TestClock.adjust("15 seconds");
+        const error = yield* Fiber.join(first);
+        expect(error).toMatchObject({
+          _tag: "NbaFetchError",
+          endpoint: "/stats/commonteamroster",
+          message: "The NBA data source request timed out.",
+        });
+        expect(yield* Fiber.join(shared)).toMatchObject({ _tag: "NbaFetchError" });
+        assert.isTrue(requestSignals[0]?.aborted);
+
+        const roster = yield* lookup;
+        assert.strictEqual(roster[0]?.player, "Roster Player");
+        assert.lengthOf(requestSignals, 2);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+}
+
+it("the team roster cache evicts old results", async () => {
   let requestCount = 0;
   await withApp(
     makeFixtureFetch(() => {

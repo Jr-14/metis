@@ -1,5 +1,5 @@
-import { Context, Effect, Layer, Option, Schema } from "effect";
-import { NbaDataError, NbaFetchError } from "../errors";
+import { Cache, Context, Duration, Effect, Exit, Layer, Schema } from "effect";
+import { NbaDataError, type NbaFetchError } from "../errors";
 import { NbaHttpClient, type NbaHttpClientOptions } from "./http-client";
 
 export type NbaPlayerDirectoryEntry = {
@@ -16,7 +16,11 @@ export type NbaTeamRosterEntry = {
 };
 
 type NbaServiceError = NbaFetchError | NbaDataError;
-const maximumCachedResults = 128;
+const lookupCachePolicy = {
+  capacity: 128,
+  timeToLive: (exit: Exit.Exit<unknown, NbaServiceError>) =>
+    Exit.isSuccess(exit) ? Duration.minutes(1) : Duration.zero,
+};
 
 export type NbaServiceShape = {
   readonly searchPlayers: (
@@ -198,55 +202,14 @@ const decodeTeamRoster = Effect.fnUntraced(function* (
   }));
 });
 
-const NbaServiceErrorSchema = Schema.Union([NbaFetchError, NbaDataError]);
-
 export class NbaService extends Context.Service<NbaService, NbaServiceShape>()("metis/NbaService") {
   static layer(options: NbaHttpClientOptions = {}) {
     const serviceLayer = Layer.effect(
       NbaService,
       Effect.gen(function* () {
         const http = yield* NbaHttpClient;
-        const cache = new Map<string, Promise<unknown>>();
-
-        const cached = <A>(
-          key: string,
-          effect: Effect.Effect<A, NbaServiceError>,
-        ): Effect.Effect<A, NbaServiceError> =>
-          Effect.tryPromise({
-            try: () => {
-              const existing = cache.get(key);
-              if (existing) {
-                cache.delete(key);
-                cache.set(key, existing);
-                return existing as Promise<A>;
-              }
-
-              const pending = Effect.runPromise(effect);
-              cache.set(key, pending);
-              while (cache.size > maximumCachedResults) {
-                const oldestKey = cache.keys().next().value;
-                if (oldestKey === undefined) break;
-                cache.delete(oldestKey);
-              }
-              void pending.catch(() => {
-                if (cache.get(key) === pending) cache.delete(key);
-              });
-              return pending;
-            },
-            catch: (cause) =>
-              Option.match(Schema.decodeUnknownOption(NbaServiceErrorSchema)(cause), {
-                onSome: (error) => error,
-                onNone: () =>
-                  new NbaFetchError({
-                    endpoint: key,
-                    message: "The NBA data request failed.",
-                  }),
-              }),
-          });
-
-        const directoryFor = (season: string) =>
-          cached(
-            `player-directory:${season}`,
+        const playerDirectories = yield* Cache.makeWith(
+          (season: string) =>
             http
               .getJson("/stats/commonallplayers", {
                 LeagueID: "00",
@@ -258,11 +221,10 @@ export class NbaService extends Context.Service<NbaService, NbaServiceShape>()("
                   decodePlayerDirectory(payload, "/stats/commonallplayers"),
                 ),
               ),
-          );
-
-        const rosterFor = (teamId: number, season: string) =>
-          cached(
-            `team-roster:${season}:${teamId}`,
+          lookupCachePolicy,
+        );
+        const teamRosters = yield* Cache.makeWith(
+          ({ teamId, season }: { readonly teamId: number; readonly season: string }) =>
             http
               .getJson("/stats/commonteamroster", {
                 TeamID: String(teamId),
@@ -272,11 +234,12 @@ export class NbaService extends Context.Service<NbaService, NbaServiceShape>()("
               .pipe(
                 Effect.flatMap((payload) => decodeTeamRoster(payload, "/stats/commonteamroster")),
               ),
-          );
+          lookupCachePolicy,
+        );
 
         return NbaService.of({
           searchPlayers: (season, query) =>
-            directoryFor(season).pipe(
+            Cache.get(playerDirectories, season).pipe(
               Effect.map((players) => {
                 const normalizedQuery = query.trim().toLowerCase();
                 return players.filter((player) =>
@@ -284,7 +247,7 @@ export class NbaService extends Context.Service<NbaService, NbaServiceShape>()("
                 );
               }),
             ),
-          getTeamRoster: (teamId, season) => rosterFor(teamId, season),
+          getTeamRoster: (teamId, season) => Cache.get(teamRosters, { teamId, season }),
         });
       }),
     );
