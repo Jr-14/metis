@@ -5,6 +5,7 @@ import { toApiErrorResponse } from "./errors";
 import { HealthService } from "./health";
 import { decodeRequest } from "./http/validation";
 import { NbaHttpClient, type NbaHttpClientOptions } from "./nba/http-client";
+import { PlayerStatsAsOfDateSchema } from "./nba/player-game-log";
 import { NbaService } from "./nba/service";
 import { ScheduleService, type ScheduleServiceDependencies } from "./schedule/service";
 
@@ -42,6 +43,21 @@ const searchPlayersQuery = Schema.Struct({
 const rosterQuery = Schema.Struct({
   season: seasonSchema,
 });
+
+const playerSeasonStatsQuery = Schema.Struct({
+  season: seasonSchema,
+  asOfDate: PlayerStatsAsOfDateSchema,
+});
+
+const playerIdSchema = Schema.NumberFromString.pipe(
+  Schema.check(
+    Schema.isInt({ message: "Player ID must be an integer." }),
+    Schema.isGreaterThanOrEqualTo(1, { message: "Player ID must be positive." }),
+    Schema.isLessThanOrEqualTo(Number.MAX_SAFE_INTEGER, {
+      message: "Player ID must be a safe integer.",
+    }),
+  ),
+);
 
 type ApiRuntimeDependencies = NbaHttpClientOptions & ScheduleServiceDependencies;
 
@@ -84,6 +100,22 @@ export const createApp = (databaseUrl?: string, dependencies: ApiRuntimeDependen
       NbaService.use((service) => service.getTeamRoster(teamId, query.season)),
     );
     return context.json({ season: query.season, teamId, players });
+  });
+
+  app.get("/api/nba/players/:playerId/stats", async (context) => {
+    const query = await runtime.runPromise(
+      decodeRequest(playerSeasonStatsQuery)(context.req.query()),
+    );
+    const playerId = await runtime.runPromise(
+      decodeRequest(playerIdSchema)(context.req.param("playerId")),
+    );
+
+    const stats = await runtime.runPromise(
+      NbaService.use((service) =>
+        service.getPlayerSeasonStats(playerId, query.season, query.asOfDate),
+      ),
+    );
+    return context.json(stats);
   });
 
   app.get("/api/schedule", async (context) => {

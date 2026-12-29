@@ -1,6 +1,11 @@
 import { Cache, Context, Duration, Effect, Exit, Layer, Schema } from "effect";
 import { NbaDataError, type NbaFetchError } from "../errors";
 import { NbaHttpClient, type NbaHttpClientOptions } from "./http-client";
+import {
+  calculatePlayerSeasonStats,
+  decodePlayerGameLogs,
+  type PlayerSeasonStats,
+} from "./player-game-log";
 
 export type NbaPlayerDirectoryEntry = {
   readonly personId: number;
@@ -31,6 +36,11 @@ export type NbaServiceShape = {
     teamId: number,
     season: string,
   ) => Effect.Effect<ReadonlyArray<NbaTeamRosterEntry>, NbaServiceError>;
+  readonly getPlayerSeasonStats: (
+    playerId: number,
+    season: string,
+    asOfDate: string,
+  ) => Effect.Effect<PlayerSeasonStats, NbaServiceError>;
 };
 
 const dataError = (endpoint: string, message: string): NbaDataError =>
@@ -240,6 +250,22 @@ export class NbaService extends Context.Service<NbaService, NbaServiceShape>()("
               ),
           lookupCachePolicy,
         );
+        const playerGameLogs = yield* Cache.makeWith(
+          ({ playerId, season }: { readonly playerId: number; readonly season: string }) =>
+            http
+              .getJson("/stats/playergamelog", {
+                PlayerID: String(playerId),
+                LeagueID: "00",
+                Season: season,
+                SeasonType: "Regular Season",
+              })
+              .pipe(
+                Effect.flatMap((payload) =>
+                  decodePlayerGameLogs(payload, playerId, "/stats/playergamelog"),
+                ),
+              ),
+          lookupCachePolicy,
+        );
 
         return NbaService.of({
           searchPlayers: (season, query) =>
@@ -252,6 +278,10 @@ export class NbaService extends Context.Service<NbaService, NbaServiceShape>()("
               }),
             ),
           getTeamRoster: (teamId, season) => Cache.get(teamRosters, { teamId, season }),
+          getPlayerSeasonStats: (playerId, season, asOfDate) =>
+            Cache.get(playerGameLogs, { playerId, season }).pipe(
+              Effect.map((games) => calculatePlayerSeasonStats(playerId, season, asOfDate, games)),
+            ),
         });
       }),
     );
