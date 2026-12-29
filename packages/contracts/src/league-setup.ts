@@ -80,7 +80,7 @@ export const defaultScoringSlotCounts: ScoringSlotCounts = {
   UTIL: 2,
 };
 
-const RosterPlayerInputSchema = Schema.Struct({
+export const LeagueRosterPlayerSchema = Schema.Struct({
   nbaPlayerId: PositiveSafeIntegerSchema,
   displayName: PlayerNameSchema,
   positions: Schema.Array(YahooPositionSchema).pipe(
@@ -90,6 +90,16 @@ const RosterPlayerInputSchema = Schema.Struct({
         message: "A player cannot have more Yahoo positions than there are position codes.",
       }),
       Schema.isUnique({ message: "Yahoo positions must not be repeated." }),
+    ),
+  ),
+});
+export type LeagueRosterPlayer = typeof LeagueRosterPlayerSchema.Type;
+
+const RosterPlayerInputSchema = Schema.Struct({
+  ...LeagueRosterPlayerSchema.fields,
+  displayName: PlayerNameSchema.check(
+    Schema.makeFilter((name) =>
+      name.includes("\0") ? "Player name cannot contain a null character." : undefined,
     ),
   ),
 });
@@ -120,9 +130,6 @@ export const ScoringSlotSchema = Schema.Struct({
   ordinal: PositiveSafeIntegerSchema,
 });
 export type ScoringSlot = typeof ScoringSlotSchema.Type;
-
-export const LeagueRosterPlayerSchema = RosterPlayerInputSchema;
-export type LeagueRosterPlayer = typeof LeagueRosterPlayerSchema.Type;
 
 const LeagueTemplateBaseSchema = Schema.Struct({
   scoringSlots: Schema.Array(ScoringSlotSchema),

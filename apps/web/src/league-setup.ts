@@ -2,6 +2,7 @@ import {
   defaultScoringSlotCounts,
   getScoringSlotCounts,
   isEligibleForSlot,
+  type LeagueSetupDraft,
   LeagueSetupDraftSchema,
   LeagueSetupResponseSchema,
   type LeagueTemplate,
@@ -21,58 +22,74 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-const LeagueSetupTag = Query.Tag("league-setup");
 const ErrorResponseSchema = Schema.Struct({
   error: Schema.Struct({
     code: Schema.String,
     message: Schema.String,
   }),
 });
-const SaveResultSchema = Schema.Struct({
-  template: LeagueTemplateSchema,
-  draftRevision: Schema.Number,
-});
 const SaveResponseBodySchema = Schema.Struct({
   template: LeagueTemplateSchema,
 });
+const SaveFailureSchema = Schema.Struct({
+  message: Schema.String,
+  latest: Schema.optionalKey(LeagueSetupResponseSchema),
+});
 
-const requestJson = <
-  S extends Schema.Constraint & {
-    readonly DecodingServices: never;
-    readonly EncodingServices: never;
+type RequestFailure = { readonly status: number | null; readonly message: string };
+
+const requestJson = Effect.fnUntraced(
+  function* <S extends Schema.Constraint & { readonly DecodingServices: never }>(
+    url: string,
+    schema: S,
+    init?: RequestInit,
+  ): Effect.fn.Return<S["Type"], RequestFailure> {
+    const { response, body } = yield* Effect.tryPromise({
+      try: async (signal) => {
+        const response = await fetch(url, { ...init, signal });
+        const body: unknown = await response.json();
+        return { response, body };
+      },
+      catch: () => ({ status: null, message: "The server response could not be read." }),
+    });
+    if (!response.ok) {
+      const error = Schema.decodeUnknownResult(ErrorResponseSchema)(body);
+      return yield* Effect.fail(
+        Result.isSuccess(error)
+          ? { status: response.status, message: error.success.error.message }
+          : { status: null, message: `The request failed with status ${response.status}.` },
+      );
+    }
+    return yield* Schema.decodeUnknownEffect(schema)(body).pipe(
+      Effect.mapError(() => ({ status: null, message: "The server response was invalid." })),
+    );
   },
->(
-  url: string,
-  schema: S,
-  init?: RequestInit,
-): Effect.Effect<S["Type"], string> =>
-  Effect.tryPromise({
-    try: async () => {
-      const response = await fetch(url, init);
-      const body: unknown = await response.json();
-      if (!response.ok) {
-        const error = Schema.decodeUnknownResult(ErrorResponseSchema)(body);
-        if (Result.isSuccess(error)) {
-          throw new Error(error.success.error.message);
-        }
-        throw new Error(`The request failed with status ${response.status}.`);
-      }
-      return Schema.decodeUnknownSync(schema)(body);
-    },
-    catch: (error) => (error instanceof Error ? error.message : "The server could not be reached."),
-  });
+  (request) =>
+    request.pipe(
+      Effect.timeoutOrElse({
+        duration: "20 seconds",
+        orElse: () => Effect.fail({ status: null, message: "The request timed out." }),
+      }),
+    ),
+);
+
+const readLeagueSetup = () =>
+  requestJson("/api/league-setup", LeagueSetupResponseSchema, { cache: "no-store" });
 
 class GetLeagueSetup extends Query.Service<GetLeagueSetup>()("league/GetLeagueSetup", {
   args: {},
   success: LeagueSetupResponseSchema,
   error: Schema.String,
   staleTime: "1 minute",
-  tags: [LeagueSetupTag],
 }) {
   static readonly layer = this.toLayer(() =>
-    requestJson("/api/league-setup", LeagueSetupResponseSchema),
+    readLeagueSetup().pipe(Effect.mapError(({ message }) => message)),
   );
 }
+
+const RetryLoadingLeagueSetup = Command.make("league/RetryLoadingLeagueSetup", {}, () =>
+  GetLeagueSetup.invalidate({}).pipe(Effect.as(Component.noop)),
+);
 
 class SearchNbaPlayers extends Query.Service<SearchNbaPlayers>()("league/SearchNbaPlayers", {
   args: {
@@ -87,25 +104,62 @@ class SearchNbaPlayers extends Query.Service<SearchNbaPlayers>()("league/SearchN
     requestJson(
       `/api/nba/players?q=${encodeURIComponent(query)}&season=${encodeURIComponent(season)}`,
       PlayerSearchResponseSchema,
-    ),
+    ).pipe(Effect.mapError(({ message }) => message)),
   );
 }
 
+const matchesSubmittedDraft = (template: LeagueTemplate, draft: LeagueSetupDraft): boolean => {
+  const counts = getScoringSlotCounts(template);
+  return (
+    scoringSlotTypes.every((type) => counts[type] === draft.scoringSlotCounts[type]) &&
+    template.benchCount === draft.benchCount &&
+    template.injuredListCount === draft.injuredListCount &&
+    template.rosterPlayers.length === draft.rosterPlayers.length &&
+    draft.rosterPlayers.every((player) => {
+      const saved = template.rosterPlayers.find(
+        ({ nbaPlayerId }) => nbaPlayerId === player.nbaPlayerId,
+      );
+      return (
+        saved !== undefined &&
+        saved.displayName === player.displayName &&
+        saved.positions.length === player.positions.length &&
+        player.positions.every((position) => saved.positions.includes(position))
+      );
+    })
+  );
+};
+
 class SaveLeagueSetup extends Command.Service<SaveLeagueSetup>()("league/SaveLeagueSetup", {
-  args: {
-    draft: LeagueSetupDraftSchema,
-    draftRevision: Schema.Number,
-  },
-  success: SaveResultSchema,
-  error: Schema.String,
-  invalidates: () => [LeagueSetupTag],
+  args: { draft: LeagueSetupDraftSchema },
+  success: SaveResponseBodySchema,
+  error: SaveFailureSchema,
 }) {
-  static readonly layer = this.toLayer(({ draft, draftRevision }) =>
+  static readonly layer = this.toLayer(({ draft }) =>
     requestJson("/api/league-setup", SaveResponseBodySchema, {
       method: "PUT",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(draft),
-    }).pipe(Effect.map(({ template }) => ({ template, draftRevision }))),
+    }).pipe(
+      Effect.catch(({ status, message }) => {
+        if (status === 400) {
+          return Effect.fail({ message });
+        }
+        return Effect.gen(function* () {
+          const latest = yield* readLeagueSetup().pipe(
+            Effect.mapError(() => ({
+              message: "We couldn't confirm whether your setup was saved. Try saving again.",
+            })),
+          );
+          if (latest.template !== null && matchesSubmittedDraft(latest.template, draft)) {
+            return { template: latest.template };
+          }
+          return yield* Effect.fail({
+            message: "The saved setup doesn't match what you submitted. Try saving again.",
+            latest,
+          });
+        });
+      }),
+    ),
   );
 }
 
@@ -155,7 +209,7 @@ const LeagueSetupModelSchema = Schema.Struct({
   rosterPlayers: Schema.Array(RosterDraftPlayerSchema),
   loaded: Schema.Boolean,
   draftRevision: Schema.Number,
-  savedRevision: Schema.Number,
+  savedRevision: Schema.NullOr(Schema.Number),
   savedTemplate: Schema.NullOr(LeagueTemplateSchema),
   saveMessage: Schema.NullOr(Schema.String),
   saveError: Schema.NullOr(Schema.String),
@@ -174,12 +228,13 @@ const LeagueSetupMessage = UiSchema.TaggedEnum({
   RemovedPlayer: { nbaPlayerId: Schema.Number },
   ToggledPosition: { nbaPlayerId: Schema.Number, position: YahooPositionSchema },
   LoadedLeagueSetup: { response: LeagueSetupResponseSchema },
+  RetriedLoading: {},
   ClickedSave: {},
   SucceededSaving: {
     template: LeagueTemplateSchema,
     draftRevision: Schema.Number,
   },
-  FailedSaving: { reason: Schema.String, draftRevision: Schema.Number },
+  FailedSaving: { failure: SaveFailureSchema },
 });
 
 const currentNbaSeason = (): string => {
@@ -241,7 +296,7 @@ const LeagueSetupPage = Html.component({
   queries: {
     setup: {
       query: GetLeagueSetup,
-      args: () => ({}),
+      args: ({ model }) => (model.loaded ? undefined : {}),
       onChange: (result) =>
         AsyncResult.builder(result)
           .onSuccess((value) => LeagueSetupMessage.LoadedLeagueSetup({ response: value }))
@@ -251,7 +306,7 @@ const LeagueSetupPage = Html.component({
       query: SearchNbaPlayers,
       debounce: "250 millis",
       args: ({ model }) =>
-        model.searchQuery.trim().length < 2
+        !model.loaded || model.searchQuery.trim().length < 2
           ? undefined
           : { query: model.searchQuery.trim(), season: currentNbaSeason() },
       dropPrevious: true,
@@ -326,29 +381,15 @@ const LeagueSetupPage = Html.component({
         saveMessage: null,
         saveError: null,
       }),
-    LoadedLeagueSetup: ($, { response }) => {
-      if (!$.model.loaded) {
-        return $.model.draftRevision > 0
-          ? $.evolve({
-              loaded: true,
-              savedTemplate: response.template,
-              savedRevision: 0,
-            })
-          : response.template === null
-            ? $.evolve({
-                loaded: true,
-                savedTemplate: null,
-                savedRevision: $.model.draftRevision,
-              })
-            : $.evolve({
-                ...savedTemplateToDraft(response.template),
-                loaded: true,
-                savedTemplate: response.template,
-                savedRevision: $.model.draftRevision,
-              });
-      }
-      return $.evolve({ savedTemplate: response.template });
-    },
+    LoadedLeagueSetup: ($, { response }) =>
+      response.template === null
+        ? $.evolve({ loaded: true })
+        : $.evolve({
+            ...savedTemplateToDraft(response.template),
+            loaded: true,
+            savedTemplate: response.template,
+          }),
+    RetriedLoading: ($) => $.run(RetryLoadingLeagueSetup.make()),
     ClickedSave: ($) => {
       const counts = Schema.decodeUnknownResult(SaveCountTextSchema)({
         scoringSlotCounts: $.model.scoringSlotCounts,
@@ -374,11 +415,11 @@ const LeagueSetupPage = Html.component({
 
       const draftRevision = $.model.draftRevision;
       return $.evolve({ saveMessage: "Saving league setup…", saveError: null }).run(
-        SaveLeagueSetup.make({ draft: decoded.success, draftRevision }).pipe(
+        SaveLeagueSetup.make({ draft: decoded.success }).pipe(
           Command.match({
-            onSuccess: ({ template, draftRevision: savedDraftRevision }) =>
-              LeagueSetupMessage.SucceededSaving({ template, draftRevision: savedDraftRevision }),
-            onFailure: (reason) => LeagueSetupMessage.FailedSaving({ reason, draftRevision }),
+            onSuccess: ({ template }) =>
+              LeagueSetupMessage.SucceededSaving({ template, draftRevision }),
+            onFailure: (failure) => LeagueSetupMessage.FailedSaving({ failure }),
           }),
         ),
       );
@@ -393,13 +434,51 @@ const LeagueSetupPage = Html.component({
             : "The submitted setup was saved; newer edits are still unsaved.",
         saveError: null,
       }),
-    FailedSaving: ($, { reason }) =>
+    FailedSaving: ($, { failure }) =>
       $.evolve({
+        savedTemplate:
+          failure.latest === undefined ? $.model.savedTemplate : failure.latest.template,
+        savedRevision: failure.latest === undefined ? $.model.savedRevision : null,
         saveMessage: null,
-        saveError: reason,
+        saveError: failure.message,
       }),
   },
   view: (h, model) => {
+    const header = h
+      .header()
+      .class("page-header")
+      .children(
+        h.p().class("eyebrow").children("Metis · League setup"),
+        h.h1().children("Yahoo 9-cat"),
+        h
+          .p()
+          .class("intro")
+          .children(
+            "Set your daily lineup slots and roster once. Matchups can copy this saved template.",
+          ),
+      );
+
+    if (!model.loaded) {
+      const setup = h.queries.setup;
+      return h
+        .main()
+        .children(
+          header,
+          AsyncResult.isFailure(setup) && !setup.waiting
+            ? h
+                .div()
+                .class("notice error")
+                .children(
+                  h.p().attr("role", "alert").children("Could not load saved league setup."),
+                  h.button
+                    .attr("type", "button")
+                    .on("click", LeagueSetupMessage.RetriedLoading())
+                    .children("Retry loading"),
+                )
+            : h.p().class("notice").attr("role", "status").children("Loading saved setup…"),
+        );
+    }
+
     const countInput = (type: ScoringSlotType) =>
       h
         .label()
@@ -462,41 +541,15 @@ const LeagueSetupPage = Html.component({
       });
 
     return h.main().children(
+      header,
       h
-        .header()
-        .class("page-header")
+        .p()
+        .class("notice")
         .children(
-          h.p().class("eyebrow").children("Metis · League setup"),
-          h.h1().children("Yahoo 9-cat"),
-          h
-            .p()
-            .class("intro")
-            .children(
-              "Set your daily lineup slots and roster once. Matchups can copy this saved template.",
-            ),
+          model.savedTemplate === null
+            ? "No saved template yet. Start with the standard slots or adjust them below."
+            : "Edit your saved league setup below.",
         ),
-      AsyncResult.match(h.queries.setup, {
-        onInitial: () =>
-          h.p().class("notice").attr("role", "status").children("Loading saved setup…"),
-        onFailure: () =>
-          h
-            .p()
-            .class("notice error")
-            .attr("role", "alert")
-            .children(
-              "Could not load saved settings. You can still edit this draft and retry saving.",
-            ),
-        onSuccess: ({ value }) =>
-          h
-            .p()
-            .class("notice")
-            .attr("role", "status")
-            .children(
-              value.template === null
-                ? "No saved template yet. Start with the standard slots or adjust them below."
-                : "Saved league setup loaded. Edit any setting and save to update it.",
-            ),
-      }),
       h
         .section()
         .class("panel")

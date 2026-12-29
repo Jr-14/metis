@@ -85,6 +85,7 @@ export const createApp = (databaseUrl?: string, dependencies: ApiRuntimeDependen
 
   app.get("/api/league-setup", async (context) => {
     const template = await runtime.runPromise(LeagueSetupService.use((service) => service.read));
+    context.header("Cache-Control", "no-store");
     return context.json({ template });
   });
 
@@ -150,7 +151,7 @@ export const createApp = (databaseUrl?: string, dependencies: ApiRuntimeDependen
   app.onError(async (error, context) => {
     const response = toApiErrorResponse(error);
     if (response.status >= 500) {
-      await runtime.runPromise(
+      await Effect.runPromise(
         Effect.logError("API request failed", {
           method: context.req.method,
           path: context.req.path,

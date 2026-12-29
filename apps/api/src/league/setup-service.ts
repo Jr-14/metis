@@ -2,14 +2,13 @@ import {
   type LeagueSetupDraft,
   type LeagueTemplate,
   LeagueTemplateSchema,
-  type ScoringSlotType,
   scoringSlotTypes,
   type YahooPosition,
   yahooPositions,
 } from "@metis/contracts";
 import { asc, eq } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
-import { Persistence } from "../db/persistence";
+import { type AppDatabase, Persistence } from "../db/persistence";
 import {
   leagueRosterPlayers,
   leagueRosterPositions,
@@ -36,53 +35,54 @@ const persistenceFailure = (cause: unknown) => ({
         : "A non-Error database exception was thrown.",
 });
 
-const readTemplate = Effect.fnUntraced(function* (
-  persistence: Persistence["Service"],
-): Effect.fn.Return<LeagueTemplate | null, ServiceError> {
-  const template = yield* Effect.try({
-    try: () => {
-      const settings = persistence.db.select().from(leagueSetup).where(eq(leagueSetup.id, 1)).get();
-      if (settings === undefined) {
-        return null;
-      }
+const selectTemplate = (db: Pick<AppDatabase, "select">): LeagueTemplate | null => {
+  const settings = db.select().from(leagueSetup).where(eq(leagueSetup.id, 1)).get();
+  if (settings === undefined) {
+    return null;
+  }
 
-      const slots = persistence.db
-        .select()
-        .from(leagueScoringSlots)
-        .orderBy(asc(leagueScoringSlots.type), asc(leagueScoringSlots.ordinal))
-        .all();
-      const players = persistence.db
-        .select()
-        .from(leagueRosterPlayers)
-        .orderBy(asc(leagueRosterPlayers.nbaPlayerId))
-        .all();
-      const positions = persistence.db.select().from(leagueRosterPositions).all();
-      const positionsByPlayer = new Map<number, Array<YahooPosition>>();
-      for (const position of positions) {
-        const playerPositions = positionsByPlayer.get(position.nbaPlayerId) ?? [];
-        playerPositions.push(position.position);
-        positionsByPlayer.set(position.nbaPlayerId, playerPositions);
-      }
+  const slots = db
+    .select({
+      id: leagueScoringSlots.id,
+      type: leagueScoringSlots.type,
+      ordinal: leagueScoringSlots.ordinal,
+    })
+    .from(leagueScoringSlots)
+    .all();
+  const players = db
+    .select()
+    .from(leagueRosterPlayers)
+    .orderBy(asc(leagueRosterPlayers.nbaPlayerId))
+    .all();
+  const positions = db.select().from(leagueRosterPositions).all();
+  const positionsByPlayer = new Map<number, Array<YahooPosition>>();
+  for (const { nbaPlayerId, position } of positions) {
+    const playerPositions = positionsByPlayer.get(nbaPlayerId) ?? [];
+    playerPositions.push(position);
+    positionsByPlayer.set(nbaPlayerId, playerPositions);
+  }
 
-      return Schema.decodeUnknownSync(LeagueTemplateSchema)({
-        scoringSlots: slots
-          .map(({ id, type, ordinal }) => ({ id, type, ordinal }))
-          .sort((left, right) => {
-            const leftType = scoringSlotTypes.indexOf(left.type);
-            const rightType = scoringSlotTypes.indexOf(right.type);
-            return leftType - rightType || left.ordinal - right.ordinal;
-          }),
-        benchCount: settings.benchCount,
-        injuredListCount: settings.injuredListCount,
-        rosterPlayers: players.map(({ nbaPlayerId, displayName }) => ({
-          nbaPlayerId,
-          displayName,
-          positions: (positionsByPlayer.get(nbaPlayerId) ?? []).sort(
-            (left, right) => yahooPositions.indexOf(left) - yahooPositions.indexOf(right),
-          ),
-        })),
-      });
-    },
+  return Schema.decodeUnknownSync(LeagueTemplateSchema)({
+    scoringSlots: slots.sort(
+      (left, right) =>
+        scoringSlotTypes.indexOf(left.type) - scoringSlotTypes.indexOf(right.type) ||
+        left.ordinal - right.ordinal,
+    ),
+    benchCount: settings.benchCount,
+    injuredListCount: settings.injuredListCount,
+    rosterPlayers: players.map(({ nbaPlayerId, displayName }) => ({
+      nbaPlayerId,
+      displayName,
+      positions: (positionsByPlayer.get(nbaPlayerId) ?? []).sort(
+        (left, right) => yahooPositions.indexOf(left) - yahooPositions.indexOf(right),
+      ),
+    })),
+  });
+};
+
+const readTemplate = (persistence: Persistence["Service"]) =>
+  Effect.try({
+    try: () => persistence.db.transaction(selectTemplate),
     catch: persistenceFailure,
   }).pipe(
     Effect.tapError((failure) =>
@@ -90,26 +90,15 @@ const readTemplate = Effect.fnUntraced(function* (
     ),
     Effect.mapError(() => serviceError("The saved league setup could not be read.")),
   );
-  return template;
-});
 
-const saveTemplate = Effect.fnUntraced(function* (
+const saveTemplate = (
   persistence: Persistence["Service"],
   draft: LeagueSetupDraft,
   updatedAt: Date,
-): Effect.fn.Return<LeagueTemplate, ServiceError> {
-  const template = yield* Effect.try({
+) =>
+  Effect.try({
     try: () =>
       persistence.db.transaction((transaction) => {
-        const rosterPlayers = [...draft.rosterPlayers]
-          .map((player) => ({
-            ...player,
-            positions: [...player.positions].sort(
-              (left, right) => yahooPositions.indexOf(left) - yahooPositions.indexOf(right),
-            ),
-          }))
-          .sort((left, right) => left.nbaPlayerId - right.nbaPlayerId);
-
         transaction
           .insert(leagueSetup)
           .values({
@@ -131,19 +120,12 @@ const saveTemplate = Effect.fnUntraced(function* (
         const existingSlots = transaction
           .select()
           .from(leagueScoringSlots)
-          .orderBy(asc(leagueScoringSlots.type), asc(leagueScoringSlots.ordinal))
+          .orderBy(asc(leagueScoringSlots.ordinal))
           .all();
-        const scoringSlots: Array<{
-          readonly id: number;
-          readonly type: ScoringSlotType;
-          readonly ordinal: number;
-        }> = [];
 
         for (const type of scoringSlotTypes) {
           const current = existingSlots.filter((slot) => slot.type === type);
           const requestedCount = draft.scoringSlotCounts[type];
-          const preserved = current.slice(0, requestedCount);
-          scoringSlots.push(...preserved);
           for (const removed of current.slice(requestedCount)) {
             transaction
               .delete(leagueScoringSlots)
@@ -151,35 +133,26 @@ const saveTemplate = Effect.fnUntraced(function* (
               .run();
           }
           for (let ordinal = current.length + 1; ordinal <= requestedCount; ordinal += 1) {
-            const inserted = transaction
-              .insert(leagueScoringSlots)
-              .values({ type, ordinal })
-              .returning({ id: leagueScoringSlots.id })
-              .get();
-            if (inserted === undefined) {
-              throw new Error("A scoring slot was not returned after insertion.");
-            }
-            scoringSlots.push({ id: inserted.id, type, ordinal });
+            transaction.insert(leagueScoringSlots).values({ type, ordinal }).run();
           }
         }
 
-        transaction.delete(leagueRosterPositions).run();
         transaction.delete(leagueRosterPlayers).run();
-        if (rosterPlayers.length > 0) {
+        if (draft.rosterPlayers.length > 0) {
           transaction
             .insert(leagueRosterPlayers)
             .values(
-              rosterPlayers.map((player) => ({
-                nbaPlayerId: player.nbaPlayerId,
-                displayName: player.displayName,
+              draft.rosterPlayers.map(({ nbaPlayerId, displayName }) => ({
+                nbaPlayerId,
+                displayName,
               })),
             )
             .run();
           transaction
             .insert(leagueRosterPositions)
             .values(
-              rosterPlayers.flatMap((player) =>
-                player.positions.map((position: YahooPosition) => ({
+              draft.rosterPlayers.flatMap((player) =>
+                player.positions.map((position) => ({
                   nbaPlayerId: player.nbaPlayerId,
                   position,
                 })),
@@ -188,16 +161,11 @@ const saveTemplate = Effect.fnUntraced(function* (
             .run();
         }
 
-        return Schema.decodeUnknownSync(LeagueTemplateSchema)({
-          scoringSlots: scoringSlots.sort((left, right) => {
-            const leftType = scoringSlotTypes.indexOf(left.type);
-            const rightType = scoringSlotTypes.indexOf(right.type);
-            return leftType - rightType || left.ordinal - right.ordinal;
-          }),
-          benchCount: draft.benchCount,
-          injuredListCount: draft.injuredListCount,
-          rosterPlayers,
-        });
+        const template = selectTemplate(transaction);
+        if (template === null) {
+          throw new Error("The league setup was missing after save.");
+        }
+        return template;
       }),
     catch: persistenceFailure,
   }).pipe(
@@ -206,8 +174,6 @@ const saveTemplate = Effect.fnUntraced(function* (
     ),
     Effect.mapError(() => serviceError("The league setup could not be saved.")),
   );
-  return template;
-});
 
 export class LeagueSetupService extends Context.Service<
   LeagueSetupService,

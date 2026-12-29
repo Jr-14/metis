@@ -24,6 +24,7 @@ const makeMigratedApp = () => {
 
   return {
     app: createApp(databasePath),
+    databasePath,
     cleanup: () => rmSync(directory, { force: true, recursive: true }),
   };
 };
@@ -155,6 +156,10 @@ describe("league setup API", () => {
         },
         {
           ...standardDraft,
+          rosterPlayers: [{ ...standardDraft.rosterPlayers[0], displayName: "\0Example Player" }],
+        },
+        {
+          ...standardDraft,
           scoringSlotCounts: { ...standardDraft.scoringSlotCounts, PG: 1.5 },
         },
       ];
@@ -174,6 +179,42 @@ describe("league setup API", () => {
       const reloadedTemplate = (await decodeResponse(await app.request("/api/league-setup")))
         .template;
       assert.deepStrictEqual(reloadedTemplate, originalTemplate);
+    } finally {
+      await app.dispose();
+      cleanup();
+    }
+  });
+
+  it("rolls back all changes if a roster write fails after updating the slots", async () => {
+    const { app, databasePath, cleanup } = makeMigratedApp();
+    try {
+      const originalSave = await saveDraft(app, standardDraft);
+      assert.strictEqual(originalSave.status, 200);
+      const original = await decodeResponse(originalSave);
+
+      const database = openDatabase(databasePath);
+      try {
+        database.exec(`
+          CREATE TRIGGER reject_roster_positions BEFORE INSERT ON league_roster_positions
+          BEGIN
+            SELECT RAISE(ABORT, 'Test roster position failure');
+          END
+        `);
+      } finally {
+        database.close();
+      }
+
+      const response = await saveDraft(app, {
+        ...standardDraft,
+        scoringSlotCounts: { ...standardDraft.scoringSlotCounts, PG: 2 },
+        benchCount: 4,
+        rosterPlayers: [{ nbaPlayerId: 202, displayName: "Example Center", positions: ["C"] }],
+      });
+      assert.strictEqual(response.status, 500);
+      assert.deepStrictEqual(
+        await decodeResponse(await app.request("/api/league-setup")),
+        original,
+      );
     } finally {
       await app.dispose();
       cleanup();

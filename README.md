@@ -19,9 +19,10 @@ pnpm dev
 ```
 
 The Vite browser shell is available at <http://localhost:5173>. Its
-`/api` requests are proxied to the Hono API at <http://localhost:3000>;
-<http://localhost:5173/api/health> and <http://localhost:3000/api/health>
-both return the API health response.
+`/api` requests are proxied to the Hono API at <http://127.0.0.1:3000>;
+<http://localhost:5173/api/health> and <http://127.0.0.1:3000/api/health>
+both check that the database schema is ready. The API and Vite bind locally by
+default. Set `HOST` to override the API bind address.
 
 The API stores SQLite data in `apps/api/data/metis.sqlite` by default. Set
 `DATABASE_URL` to another filesystem path before running migrations or the API
@@ -69,4 +70,5 @@ Install its Chromium browser separately:
 
 ```sh
 pnpm --filter @metis/web exec playwright install chromium
+pnpm --filter @metis/web test:e2e
 ```
