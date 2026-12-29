@@ -43,6 +43,28 @@ manually entered Yahoo positions, and separate bench/injured-list capacities.
 `F`, and `UTIL` apply the shared eligibility rules. Bench and injured-list
 capacity is never treated as scoring lineup slots.
 
+## Matchups
+
+Save a league setup, then open **Matchups → New matchup**. Creation fixes the inclusive
+dates, scoring slots, capacities, and your roster with its Yahoo positions. You can add or
+correct the opponent and cumulative totals at creation or later. To start the first day
+with zeroes, select the preceding NBA date and use **Fill blanks with 0**. Leaving the
+date and both sides blank keeps totals unset.
+
+- `POST /api/matchups` takes a client-generated UUID v4 `id`, `startDate`, `endDate`,
+  `opponentRoster` (the same player format as league setup), and `actuals`. Reuse the ID
+  to check the outcome of an interrupted create with `GET /api/matchups/:id`.
+- `GET /api/matchups?offset=0` lists up to 20 summaries by descending start date and ID.
+  `hasMore` indicates another page.
+- `PUT /api/matchups/:id` replaces `opponentRoster` and `actuals` together. Pass the
+  saved `revision` as `expectedRevision`; stale writes return `409`. Reads and saves
+  include `starterConflicts` for any saved opponent starters who need correction.
+
+`actuals` is `null` or `{ throughDate, user, opponent }`. Each side supplies whole counts:
+`fgm`, `fga`, `ftm`, `fta`, `threePointersMade`, `points`, `rebounds`, `assists`, `steals`,
+`blocks`, `turnovers`. Use `YYYY-MM-DD` for all dates. Totals may run through the last
+matchup date. A comparison requires totals through the preceding NBA date.
+
 ## Workspace commands
 
 ```sh
@@ -58,8 +80,8 @@ pnpm db:generate  # generate a Drizzle migration from the schema
 pnpm db:migrate   # apply checked-in SQLite migrations
 ```
 
-Checked-in Drizzle migrations create the shared metadata table and the league
-setup template tables. Drizzle records completed migrations, so running
+Checked-in Drizzle migrations create the metadata, league setup, and matchup tables.
+Drizzle records completed migrations, so running
 `pnpm db:migrate` again is safe.
 
 ## Test tools

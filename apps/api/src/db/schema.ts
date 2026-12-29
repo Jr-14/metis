@@ -1,8 +1,9 @@
-import type { ScoringSlotType, YahooPosition } from "@metis/contracts";
+import type { Actuals, LeagueTemplate, ScoringSlotType, YahooPosition } from "@metis/contracts";
 import { sql } from "drizzle-orm";
 import {
   check,
   foreignKey,
+  index,
   integer,
   primaryKey,
   sqliteTable,
@@ -84,5 +85,84 @@ export const leagueRosterPositions = sqliteTable(
       name: "league_roster_positions_player_fk",
     }).onDelete("cascade"),
     check("league_roster_positions_code", sql`${table.position} IN ('PG', 'SG', 'SF', 'PF', 'C')`),
+  ],
+);
+
+export const matchups = sqliteTable(
+  "matchups",
+  {
+    id: text("id").primaryKey(),
+    revision: integer("revision").notNull().default(1),
+    startDate: text("start_date").notNull(),
+    endDate: text("end_date").notNull(),
+    // The whole template, including repeated slot IDs, belongs to this matchup from now on.
+    template: text("template", { mode: "json" }).$type<LeagueTemplate>().notNull(),
+    actuals: text("actuals", { mode: "json" }).$type<Actuals>(),
+  },
+  (table) => [
+    index("matchups_start_id").on(table.startDate, table.id),
+    check("matchups_revision", sql`${table.revision} > 0`),
+    check(
+      "matchups_dates",
+      sql`date(${table.startDate}) IS ${table.startDate} AND date(${table.endDate}) IS ${table.endDate} AND ${table.startDate} <= ${table.endDate}`,
+    ),
+    check("matchups_template", sql`json_type(${table.template}) = 'object'`),
+    check(
+      "matchups_actuals",
+      sql`${table.actuals} IS NULL OR (
+        json_type(${table.actuals}, '$.user') IS 'object'
+        AND json_type(${table.actuals}, '$.opponent') IS 'object'
+        AND json_type(${table.actuals}, '$.throughDate') IS 'text'
+        AND json_extract(${table.actuals}, '$.throughDate') BETWEEN date(${table.startDate}, '-1 day') AND ${table.endDate}
+      )`,
+    ),
+  ],
+);
+
+export const matchupOpponents = sqliteTable(
+  "matchup_opponents",
+  {
+    matchupId: text("matchup_id")
+      .notNull()
+      .references(() => matchups.id, { onDelete: "cascade" }),
+    nbaPlayerId: integer("nba_player_id").notNull(),
+    ordinal: integer("ordinal").notNull(),
+    displayName: text("display_name").notNull(),
+    positions: text("positions", { mode: "json" }).$type<readonly YahooPosition[]>().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.matchupId, table.nbaPlayerId] }),
+    uniqueIndex("matchup_opponents_order").on(table.matchupId, table.ordinal),
+    check("matchup_opponents_player", sql`${table.nbaPlayerId} > 0`),
+    check(
+      "matchup_opponents_positions",
+      sql`json_array_length(${table.positions}) BETWEEN 1 AND 5`,
+    ),
+  ],
+);
+
+// Assignments must survive roster corrections so a removed starter remains visible.
+// An absent row is unset; a row without a player holds the slot explicitly empty.
+export const matchupLineupSlots = sqliteTable(
+  "matchup_lineup_slots",
+  {
+    matchupId: text("matchup_id")
+      .notNull()
+      .references(() => matchups.id, { onDelete: "cascade" }),
+    side: text("side", { enum: ["user", "opponent"] }).notNull(),
+    date: text("date").notNull(),
+    slotId: integer("slot_id").notNull(),
+    nbaPlayerId: integer("nba_player_id"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.matchupId, table.side, table.date, table.slotId] }),
+    uniqueIndex("matchup_lineup_player").on(
+      table.matchupId,
+      table.side,
+      table.date,
+      table.nbaPlayerId,
+    ),
+    check("matchup_lineup_side", sql`${table.side} IN ('user', 'opponent')`),
+    check("matchup_lineup_player_id", sql`${table.nbaPlayerId} > 0`),
   ],
 );

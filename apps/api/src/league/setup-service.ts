@@ -35,7 +35,8 @@ const persistenceFailure = (cause: unknown) => ({
         : "A non-Error database exception was thrown.",
 });
 
-const selectTemplate = (db: Pick<AppDatabase, "select">): LeagueTemplate | null => {
+/** Read the complete setup within the caller's transaction. */
+export const selectTemplate = (db: Pick<AppDatabase, "select">): LeagueTemplate | null => {
   const settings = db.select().from(leagueSetup).where(eq(leagueSetup.id, 1)).get();
   if (settings === undefined) {
     return null;

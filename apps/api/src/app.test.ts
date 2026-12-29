@@ -72,6 +72,9 @@ describe("API app", () => {
         "league_roster_positions",
         "league_scoring_slots",
         "league_setup",
+        "matchup_lineup_slots",
+        "matchup_opponents",
+        "matchups",
         "sqlite_sequence",
       ]);
       assert.strictEqual(appMetadata.key.name, "key");

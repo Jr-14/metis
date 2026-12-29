@@ -1,33 +1,23 @@
 import {
   defaultScoringSlotCounts,
   getScoringSlotCounts,
-  isEligibleForSlot,
   type LeagueSetupDraft,
   LeagueSetupDraftSchema,
   LeagueSetupResponseSchema,
   type LeagueTemplate,
   LeagueTemplateSchema,
-  type NbaPlayerDirectoryEntry,
-  NbaPlayerDirectoryEntrySchema,
-  PlayerSearchResponseSchema,
   type ScoringSlotType,
   ScoringSlotTypeSchema,
   scoringSlotTypes,
-  type YahooPosition,
-  YahooPositionSchema,
-  yahooPositions,
 } from "@metis/contracts";
 import { Effect, Layer, Result, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Query, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { GetLeagueSetup, readLeagueSetup, requestJson } from "./api";
+import { RosterDraftSchema, RosterEditor } from "./roster-editor";
+import { UnsavedEdits } from "./unsaved-edits";
 
-const ErrorResponseSchema = Schema.Struct({
-  error: Schema.Struct({
-    code: Schema.String,
-    message: Schema.String,
-  }),
-});
 const SaveResponseBodySchema = Schema.Struct({
   template: LeagueTemplateSchema,
 });
@@ -36,77 +26,9 @@ const SaveFailureSchema = Schema.Struct({
   latest: Schema.optionalKey(LeagueSetupResponseSchema),
 });
 
-type RequestFailure = { readonly status: number | null; readonly message: string };
-
-const requestJson = Effect.fnUntraced(
-  function* <S extends Schema.Constraint & { readonly DecodingServices: never }>(
-    url: string,
-    schema: S,
-    init?: RequestInit,
-  ): Effect.fn.Return<S["Type"], RequestFailure> {
-    const { response, body } = yield* Effect.tryPromise({
-      try: async (signal) => {
-        const response = await fetch(url, { ...init, signal });
-        const body: unknown = await response.json();
-        return { response, body };
-      },
-      catch: () => ({ status: null, message: "The server response could not be read." }),
-    });
-    if (!response.ok) {
-      const error = Schema.decodeUnknownResult(ErrorResponseSchema)(body);
-      return yield* Effect.fail(
-        Result.isSuccess(error)
-          ? { status: response.status, message: error.success.error.message }
-          : { status: null, message: `The request failed with status ${response.status}.` },
-      );
-    }
-    return yield* Schema.decodeUnknownEffect(schema)(body).pipe(
-      Effect.mapError(() => ({ status: null, message: "The server response was invalid." })),
-    );
-  },
-  (request) =>
-    request.pipe(
-      Effect.timeoutOrElse({
-        duration: "20 seconds",
-        orElse: () => Effect.fail({ status: null, message: "The request timed out." }),
-      }),
-    ),
-);
-
-const readLeagueSetup = () =>
-  requestJson("/api/league-setup", LeagueSetupResponseSchema, { cache: "no-store" });
-
-class GetLeagueSetup extends Query.Service<GetLeagueSetup>()("league/GetLeagueSetup", {
-  args: {},
-  success: LeagueSetupResponseSchema,
-  error: Schema.String,
-  staleTime: "1 minute",
-}) {
-  static readonly layer = this.toLayer(() =>
-    readLeagueSetup().pipe(Effect.mapError(({ message }) => message)),
-  );
-}
-
 const RetryLoadingLeagueSetup = Command.make("league/RetryLoadingLeagueSetup", {}, () =>
   GetLeagueSetup.invalidate({}).pipe(Effect.as(Component.noop)),
 );
-
-class SearchNbaPlayers extends Query.Service<SearchNbaPlayers>()("league/SearchNbaPlayers", {
-  args: {
-    query: Schema.String,
-    season: Schema.String,
-  },
-  success: PlayerSearchResponseSchema,
-  error: Schema.String,
-  staleTime: "1 minute",
-}) {
-  static readonly layer = this.toLayer(({ query, season }) =>
-    requestJson(
-      `/api/nba/players?q=${encodeURIComponent(query)}&season=${encodeURIComponent(season)}`,
-      PlayerSearchResponseSchema,
-    ).pipe(Effect.mapError(({ message }) => message)),
-  );
-}
 
 const matchesSubmittedDraft = (template: LeagueTemplate, draft: LeagueSetupDraft): boolean => {
   const counts = getScoringSlotCounts(template);
@@ -163,12 +85,6 @@ class SaveLeagueSetup extends Command.Service<SaveLeagueSetup>()("league/SaveLea
   );
 }
 
-const RosterDraftPlayerSchema = Schema.Struct({
-  nbaPlayerId: Schema.Number,
-  displayName: Schema.String,
-  positions: Schema.Array(YahooPositionSchema),
-});
-
 const SlotCountTextSchema = Schema.Struct({
   PG: Schema.String,
   SG: Schema.String,
@@ -202,11 +118,10 @@ const SaveCountTextSchema = Schema.Struct({
 });
 
 const LeagueSetupModelSchema = Schema.Struct({
-  searchQuery: Schema.String,
   scoringSlotCounts: SlotCountTextSchema,
   benchCount: Schema.String,
   injuredListCount: Schema.String,
-  rosterPlayers: Schema.Array(RosterDraftPlayerSchema),
+  rosterPlayers: RosterDraftSchema,
   loaded: Schema.Boolean,
   draftRevision: Schema.Number,
   savedRevision: Schema.NullOr(Schema.Number),
@@ -215,18 +130,14 @@ const LeagueSetupModelSchema = Schema.Struct({
   saveError: Schema.NullOr(Schema.String),
 });
 
-type RosterDraftPlayer = typeof RosterDraftPlayerSchema.Type;
 type LeagueSetupModel = typeof LeagueSetupModelSchema.Type;
 type SlotCountText = typeof SlotCountTextSchema.Type;
 
 const LeagueSetupMessage = UiSchema.TaggedEnum({
-  UpdatedSearch: { query: Schema.String },
   UpdatedSlotCount: { type: ScoringSlotTypeSchema, value: Schema.String },
   UpdatedBenchCount: { value: Schema.String },
   UpdatedInjuredListCount: { value: Schema.String },
-  AddedPlayer: { player: NbaPlayerDirectoryEntrySchema },
-  RemovedPlayer: { nbaPlayerId: Schema.Number },
-  ToggledPosition: { nbaPlayerId: Schema.Number, position: YahooPositionSchema },
+  ChangedRoster: { players: RosterDraftSchema },
   LoadedLeagueSetup: { response: LeagueSetupResponseSchema },
   RetriedLoading: {},
   ClickedSave: {},
@@ -236,12 +147,6 @@ const LeagueSetupMessage = UiSchema.TaggedEnum({
   },
   FailedSaving: { failure: SaveFailureSchema },
 });
-
-const currentNbaSeason = (): string => {
-  const now = new Date();
-  const startYear = now.getUTCMonth() >= 9 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
-  return `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
-};
 
 const savedTemplateToDraft = (template: LeagueTemplate) => ({
   scoringSlotCounts: toSlotCountText(getScoringSlotCounts(template)),
@@ -274,21 +179,6 @@ const draftInput = (model: LeagueSetupModel, counts: typeof SaveCountTextSchema.
   rosterPlayers: model.rosterPlayers,
 });
 
-const addPlayer = (
-  players: ReadonlyArray<RosterDraftPlayer>,
-  player: NbaPlayerDirectoryEntry,
-): ReadonlyArray<RosterDraftPlayer> =>
-  players.some((entry) => entry.nbaPlayerId === player.personId)
-    ? players
-    : [
-        ...players,
-        {
-          nbaPlayerId: player.personId,
-          displayName: player.displayFirstLast,
-          positions: [],
-        },
-      ];
-
 const LeagueSetupPage = Html.component({
   name: "LeagueSetupPage",
   model: LeagueSetupModelSchema,
@@ -302,19 +192,9 @@ const LeagueSetupPage = Html.component({
           .onSuccess((value) => LeagueSetupMessage.LoadedLeagueSetup({ response: value }))
           .orElse(() => undefined),
     },
-    players: {
-      query: SearchNbaPlayers,
-      debounce: "250 millis",
-      args: ({ model }) =>
-        !model.loaded || model.searchQuery.trim().length < 2
-          ? undefined
-          : { query: model.searchQuery.trim(), season: currentNbaSeason() },
-      dropPrevious: true,
-    },
   },
 }).make({
   init: () => ({
-    searchQuery: "",
     scoringSlotCounts: toSlotCountText(defaultScoringSlotCounts),
     benchCount: "3",
     injuredListCount: "1",
@@ -327,7 +207,6 @@ const LeagueSetupPage = Html.component({
     saveError: null,
   }),
   update: {
-    UpdatedSearch: ($, { query }) => $.evolve({ searchQuery: query }),
     UpdatedSlotCount: ($, { type, value }) =>
       $.evolve({
         scoringSlotCounts: { ...$.model.scoringSlotCounts, [type]: value },
@@ -349,34 +228,9 @@ const LeagueSetupPage = Html.component({
         saveMessage: null,
         saveError: null,
       }),
-    AddedPlayer: ($, { player }) =>
+    ChangedRoster: ($, { players }) =>
       $.evolve({
-        rosterPlayers: addPlayer($.model.rosterPlayers, player),
-        draftRevision: $.model.draftRevision + 1,
-        saveMessage: null,
-        saveError: null,
-      }),
-    RemovedPlayer: ($, { nbaPlayerId }) =>
-      $.evolve({
-        rosterPlayers: $.model.rosterPlayers.filter((player) => player.nbaPlayerId !== nbaPlayerId),
-        draftRevision: $.model.draftRevision + 1,
-        saveMessage: null,
-        saveError: null,
-      }),
-    ToggledPosition: ($, { nbaPlayerId, position }) =>
-      $.evolve({
-        rosterPlayers: $.model.rosterPlayers.map((player) =>
-          player.nbaPlayerId !== nbaPlayerId
-            ? player
-            : {
-                ...player,
-                positions: player.positions.includes(position)
-                  ? player.positions.filter((selected) => selected !== position)
-                  : yahooPositions.filter(
-                      (candidate) => candidate === position || player.positions.includes(candidate),
-                    ),
-              },
-        ),
+        rosterPlayers: players,
         draftRevision: $.model.draftRevision + 1,
         saveMessage: null,
         saveError: null,
@@ -497,49 +351,6 @@ const LeagueSetupPage = Html.component({
             .on("input", ({ value }) => LeagueSetupMessage.UpdatedSlotCount({ type, value })),
         );
 
-    const renderPlayerResults = () =>
-      AsyncResult.match(h.queries.players, {
-        onInitial: () =>
-          model.searchQuery.trim().length < 2
-            ? h.p().class("muted").children("Enter at least two letters to search NBA players.")
-            : h.p().class("muted").children("Searching NBA players…"),
-        onFailure: () =>
-          h
-            .p()
-            .attr("role", "alert")
-            .children("Player lookup failed. Your roster edits are still here."),
-        onSuccess: ({ value, waiting }) =>
-          value.players.length === 0
-            ? h.p().class("muted").children("No players matched that search.")
-            : h
-                .ul()
-                .class("search-results")
-                .attrs({ "aria-busy": `${waiting}` })
-                .children(
-                  value.players.map((player) => {
-                    const added = model.rosterPlayers.some(
-                      (rosterPlayer) => rosterPlayer.nbaPlayerId === player.personId,
-                    );
-                    return h
-                      .li()
-                      .key(String(player.personId))
-                      .children(
-                        h
-                          .span()
-                          .children(
-                            player.displayFirstLast,
-                            player.teamAbbreviation === null ? "" : ` · ${player.teamAbbreviation}`,
-                          ),
-                        h.button
-                          .attr("type", "button")
-                          .disabled(added)
-                          .on("click", LeagueSetupMessage.AddedPlayer({ player }))
-                          .children(added ? "Added" : "Add to roster"),
-                      );
-                  }),
-                ),
-      });
-
     return h.main().children(
       header,
       h
@@ -639,88 +450,12 @@ const LeagueSetupPage = Html.component({
                   "Yahoo positions are entered manually and never inferred from NBA position.",
                 ),
             ),
-          h
-            .label()
-            .class("search-field")
-            .children(
-              h.span().children("Find an NBA player"),
-              h.input
-                .attrs({ type: "search", autocomplete: "off", "aria-label": "Find an NBA player" })
-                .value(model.searchQuery)
-                .on("input", ({ value }) => LeagueSetupMessage.UpdatedSearch({ query: value })),
-            ),
-          renderPlayerResults(),
-          model.rosterPlayers.length === 0
-            ? h.p().class("empty-state").children("No players added yet.")
-            : h
-                .ul()
-                .class("roster-list")
-                .attrs({ "aria-label": "Roster players" })
-                .children(
-                  model.rosterPlayers.map((player) => {
-                    const eligibleSlots = scoringSlotTypes.filter((type) =>
-                      isEligibleForSlot({ positions: player.positions }, type),
-                    );
-                    return h
-                      .li()
-                      .key(String(player.nbaPlayerId))
-                      .class("roster-card")
-                      .children(
-                        h
-                          .div()
-                          .class("roster-card-heading")
-                          .children(
-                            h
-                              .div()
-                              .children(
-                                h.h3().children(player.displayName),
-                                h.p().class("muted").children(`NBA ID ${player.nbaPlayerId}`),
-                              ),
-                            h.button
-                              .attr("type", "button")
-                              .class("quiet-button")
-                              .on(
-                                "click",
-                                LeagueSetupMessage.RemovedPlayer({
-                                  nbaPlayerId: player.nbaPlayerId,
-                                }),
-                              )
-                              .children("Remove"),
-                          ),
-                        h
-                          .fieldset()
-                          .class("position-picker")
-                          .children(
-                            h.legend().children("Yahoo positions"),
-                            yahooPositions.map((position: YahooPosition) =>
-                              h
-                                .label()
-                                .class("position-choice")
-                                .children(
-                                  h.input
-                                    .attr("type", "checkbox")
-                                    .checked(player.positions.includes(position))
-                                    .on("change", () =>
-                                      LeagueSetupMessage.ToggledPosition({
-                                        nbaPlayerId: player.nbaPlayerId,
-                                        position,
-                                      }),
-                                    ),
-                                  h.span().children(position),
-                                ),
-                            ),
-                          ),
-                        h
-                          .p()
-                          .class("hint eligible-summary")
-                          .children(
-                            eligibleSlots.length === 0
-                              ? "Choose at least one Yahoo position to make this player eligible for a scoring slot."
-                              : `Eligible slots: ${eligibleSlots.join(", ")}`,
-                          ),
-                      );
-                  }),
-                ),
+          RosterEditor(h, {
+            props: { players: model.rosterPlayers, date: "" },
+            onEmit: {
+              ChangedRoster: ({ players }) => LeagueSetupMessage.ChangedRoster({ players }),
+            },
+          }),
         ),
       h
         .section()
@@ -737,9 +472,7 @@ const LeagueSetupPage = Html.component({
                     .children(
                       `Last confirmed: ${model.savedTemplate.scoringSlots.length} scoring slots · ${model.savedTemplate.rosterPlayers.length} roster players.`,
                     ),
-              model.draftRevision !== model.savedRevision
-                ? h.p().class("hint").children("You have unsaved edits.")
-                : null,
+              model.draftRevision !== model.savedRevision ? UnsavedEdits(h) : null,
               model.saveMessage && h.p().attr("role", "status").children(model.saveMessage),
               model.saveError &&
                 h.p().attr("role", "alert").class("error-text").children(model.saveError),
@@ -757,12 +490,5 @@ const LeagueSetupPage = Html.component({
 });
 
 export const LeagueSetupApp = LeagueSetupPage.pipe(
-  Component.provide(
-    Layer.mergeAll(
-      Query.layer(),
-      GetLeagueSetup.layer,
-      SearchNbaPlayers.layer,
-      SaveLeagueSetup.layer,
-    ),
-  ),
+  Component.provide(Layer.mergeAll(GetLeagueSetup.layer, SaveLeagueSetup.layer)),
 );
