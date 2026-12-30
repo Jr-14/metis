@@ -1,8 +1,9 @@
-import { MatchupDaySchema, MatchupIdSchema } from "@metis/contracts";
+import { CalendarDate, MatchupDaySchema, MatchupIdSchema } from "@metis/contracts";
 import { Effect, Layer, Result, Schema } from "effect";
 import { Component, Head, Query } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
 import { LeagueSetupApp } from "./league-setup";
+import { ComparisonRunPage, SavedComparisonPage } from "./matchups/comparison-view";
 import { DailyEditor } from "./matchups/daily-editor";
 import { MatchupEditor } from "./matchups/editor";
 import { MatchupListPage } from "./matchups/list";
@@ -31,6 +32,30 @@ const App = Html.component({
           path.match(/^\/matchups\/(?<id>[^/]+)\/days\/(?<date>[^/]+)$/)?.groups,
         );
         if (Result.isSuccess(day)) return DailyEditor(h, { props: day.success });
+        const detailRoute = path.match(/^\/matchups\/([^/]+)\/comparisons\/([^/]+)$/);
+        if (detailRoute) {
+          const ids = Schema.decodeUnknownResult(Schema.Tuple([MatchupIdSchema, MatchupIdSchema]))([
+            detailRoute[1],
+            detailRoute[2],
+          ]);
+          if (Result.isSuccess(ids)) {
+            return SavedComparisonPage(h, {
+              props: { id: ids.success[0], comparisonId: ids.success[1] },
+            });
+          }
+        }
+        const compareRoute = path.match(/^\/matchups\/([^/]+)\/compare(?:\/([^/]+))?$/);
+        if (compareRoute) {
+          const id = Schema.decodeUnknownResult(MatchupIdSchema)(compareRoute[1]);
+          const date = compareRoute[2]
+            ? Schema.decodeUnknownResult(CalendarDate)(compareRoute[2])
+            : Result.succeed("");
+          if (Result.isSuccess(id) && Result.isSuccess(date)) {
+            return ComparisonRunPage(h, {
+              props: { id: id.success, initialDate: date.success },
+            });
+          }
+        }
         const id = Schema.decodeUnknownResult(MatchupIdSchema)(
           path.match(/^\/matchups\/([^/]+)$/)?.[1],
         );

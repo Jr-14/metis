@@ -351,6 +351,7 @@ export const DailyEditor = Html.component({
         .class("page-header")
         .children(
           h.a().attr("href", `/matchups/${id}`).children("Back to matchup"),
+          h.a().attr("href", `/matchups/${id}/compare/${date}`).children("Compare starters"),
           h.h1().children("Daily lineups"),
         );
       if (!saved) {

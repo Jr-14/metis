@@ -608,6 +608,216 @@ button:hover:not(:disabled) {
   }
 }
 
+.comparison-page {
+  max-width: 72rem;
+}
+
+main.comparison-page .comparison-controls > .primary-button {
+  margin-top: 1rem;
+}
+
+.comparison-controls select {
+  min-width: 0;
+}
+
+.candidate-grid,
+.lineup-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.8rem;
+  margin-top: 1rem;
+}
+
+.lineup-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.decision-summary h2 {
+  margin-top: 0.45rem;
+}
+
+.decision-gap {
+  margin: 0.65rem 0 0;
+  color: #245d50;
+  font-size: clamp(1.25rem, 4vw, 2rem);
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.scenario-change {
+  border-color: #d3a862;
+  background: #fff9e9;
+}
+
+.scenario-flip {
+  color: #6e4810;
+  font-weight: 750;
+}
+
+.category-card,
+.lineup-card,
+.scenario-card,
+.projection-card,
+.pair-spread {
+  margin-top: 0.85rem;
+  padding: 0.9rem;
+  border: 1px solid #e0e8e4;
+  border-radius: 0.7rem;
+  background: #fbfcfb;
+}
+
+.category-card table,
+.lineup-card table,
+.frozen-inputs > table,
+.projection-card table {
+  width: 100%;
+  margin-top: 0.65rem;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+main.comparison-page .comparison-evidence th,
+main.comparison-page .comparison-evidence td {
+  padding: 0.4rem 0.3rem;
+  border-bottom: 1px solid #e0e8e4;
+  vertical-align: top;
+}
+
+main.comparison-page .comparison-evidence th {
+  color: #344d56;
+  font-weight: 700;
+}
+
+.secondary-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem 1rem;
+  margin-top: 0.75rem;
+}
+
+.secondary-metrics p {
+  margin: 0;
+}
+
+.pair-contributions {
+  margin-top: 1rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid #dce5e1;
+}
+
+.pair-contributions ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
+  gap: 0.35rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.scenario-card ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.scenario-card p {
+  margin: 0.5rem 0 0;
+}
+
+.variability > summary,
+.frozen-inputs > summary,
+.raw-snapshot > summary {
+  color: #22594d;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+#app .variability > h3 {
+  margin-top: 1.1rem;
+}
+
+.input-facts {
+  display: grid;
+  grid-template-columns: minmax(9rem, 0.75fr) minmax(0, 1.25fr);
+  gap: 0.35rem 1rem;
+  margin: 1rem 0;
+}
+
+.input-facts dt {
+  color: #536871;
+  font-weight: 650;
+}
+
+.input-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.raw-snapshot {
+  margin-top: 1rem;
+}
+
+.raw-snapshot pre {
+  max-height: 28rem;
+  overflow: auto;
+  padding: 0.8rem;
+  border-radius: 0.5rem;
+  background: #f1f5f3;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.comparison-history-list {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+main.comparison-page .comparison-history-list a {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.7rem 0.4rem;
+  border-bottom: 1px solid #e0e8e4;
+  text-decoration: none;
+}
+
+main.comparison-page .comparison-history-list a:hover {
+  background: #eaf2ee;
+}
+
+.comparison-history-list span {
+  color: #536871;
+  font-size: 0.88rem;
+}
+
+@media (max-width: 51rem) {
+  .lineup-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 40rem) {
+  .candidate-grid,
+  .secondary-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .input-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .input-facts dd {
+    margin-bottom: 0.35rem;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   button {
     transition:
