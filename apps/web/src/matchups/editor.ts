@@ -395,6 +395,11 @@ export const MatchupEditor = Html.component({
                   .a()
                   .attr("href", dayPath(saved.id, saved.startDate))
                   .children("Daily lineups & availability"),
+              saved &&
+                h
+                  .a()
+                  .attr("href", `/matchups/${saved.id}/compare/${saved.startDate}`)
+                  .children("Compare starters"),
               h.a().attr("href", "#opponent").children("Opponent"),
               h.a().attr("href", "#totals").children("Totals"),
               h.a().attr("href", "#save").children("Save options"),

@@ -28,6 +28,9 @@ const TrialCount = Schema.Number.check(
   ),
 );
 
+export const defaultComparisonSeed = 0;
+export const defaultComparisonTrialCount = 2_000;
+
 export const ComparisonRunRequestSchema = Schema.Struct({
   requestKey: MatchupIdSchema,
   expectedRevision: PositiveInteger,
@@ -44,8 +47,10 @@ export const ComparisonRunRequestSchema = Schema.Struct({
       Schema.isUnique({ message: "A comparison requires distinct candidates." }),
     ),
   ),
-  seed: UnsignedSeed.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
-  trialCount: TrialCount.pipe(Schema.withDecodingDefaultKey(Effect.succeed(2_000))),
+  seed: UnsignedSeed.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultComparisonSeed))),
+  trialCount: TrialCount.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed(defaultComparisonTrialCount)),
+  ),
 });
 export type ComparisonRunRequest = typeof ComparisonRunRequestSchema.Type;
 
@@ -78,7 +83,7 @@ const scheduleCutoff = Schema.Union([
   }),
 ]);
 
-const scheduleSlate = Schema.Struct({
+export const ComparisonScheduleSlateSchema = Schema.Struct({
   gameDate: CalendarDate,
   coverage: Schema.Literals(["verified", "unknown"]),
   games: Schema.Array(ComparisonScheduleGameSchema),
@@ -86,11 +91,11 @@ const scheduleSlate = Schema.Struct({
   cutoff: scheduleCutoff,
 });
 
-const scheduleRange = Schema.Struct({
+export const ScheduleRangeReadSchema = Schema.Struct({
   season: Schema.String,
   range: Schema.Struct({ startDate: CalendarDate, endDate: CalendarDate }),
   coverage: Schema.NullOr(Schema.Struct({ startDate: CalendarDate, endDate: CalendarDate })),
-  slates: Schema.Array(scheduleSlate),
+  slates: Schema.Array(ComparisonScheduleSlateSchema),
   teamGamesById: Schema.Record(Schema.String, Schema.Array(ComparisonScheduleGameSchema)),
 });
 
@@ -286,7 +291,7 @@ export const ComparisonSnapshotSchema = Schema.Struct({
       teamAbbreviation: Schema.NullOr(Schema.String),
     }),
   ),
-  schedule: scheduleRange,
+  schedule: ScheduleRangeReadSchema,
   candidate: Schema.Struct({
     slot: ScoringSlotSchema,
     players: Schema.Array(LeagueRosterPlayerSchema),
